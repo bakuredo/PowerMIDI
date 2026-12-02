@@ -163,7 +163,8 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) { Status = $"Library: {ex.Message}"; }
     }
 
-    // Closing: the timers stop, playback stops and the port is released.
+    // Closing: the timers stop, playback stops and the port is released; then the conversions of the modules are deleted
+    // (the engine no longer has their SoundFonts open).
     public void Shutdown()
     {
         timer.Stop();
@@ -173,6 +174,7 @@ public sealed partial class MainViewModel : ObservableObject
         engineLoad++;   // a SoundFont still loading is dropped when it ends
         output?.Dispose();
         output = null;
+        try { ModuleConverter.ClearCache(AppContext.BaseDirectory); } catch { }
     }
 
     // ---------- Settings (PowerMIDI.ini) ----------
@@ -245,7 +247,8 @@ public sealed partial class MainViewModel : ObservableObject
             Status = $"Port '{savedPort}' not found (unplugged?): using '{selected}' for now.";
     }
 
-    void OpenPort(string name)
+    // soundFont: with the engine, the SoundFont to load (null: the one of the track loaded, see OpenSoundFontEngine).
+    void OpenPort(string name, SoundFontFinder.Result soundFont = null)
     {
         if (string.IsNullOrEmpty(name) || name == outputName) return;
         // Playback stopped as by the Stop button (back to the start), not restarted on the new port: the user starts it
@@ -257,7 +260,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (IsSoundFontEngine)
         {
             outputName = name;
-            OpenSoundFontEngine();
+            OpenSoundFontEngine(soundFont);
             return;
         }
         playWhenReady = null;   // a file waiting for the engine: not played on this port
@@ -573,12 +576,16 @@ public sealed partial class MainViewModel : ObservableObject
                 // Subfolders that cannot be read (no access) are left out; hidden and system files are taken, as before.
                 if (Directory.Exists(p))
                     files.AddRange(Directory.EnumerateFiles(p, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })
-                                            .Where(MidiTools.IsMidiFile).OrderBy(f => f, StringComparer.OrdinalIgnoreCase));
-                else if (MidiTools.IsMidiFile(p)) files.Add(p);
+                                            .Where(IsPlayable).OrderBy(f => f, StringComparer.OrdinalIgnoreCase));
+                else if (IsPlayable(p)) files.Add(p);
             }
             foreach (var f in files)
             {
-                var item = new PlaylistItem { Name = Path.GetFileName(f), Path = Path.GetFullPath(f), Library = Library.KeyOf(f) };
+                var full = Path.GetFullPath(f);
+                // A module: its conversion if already made (see ModuleConverter), otherwise made when it is played.
+                var item = ModuleConverter.IsModule(f)
+                    ? new PlaylistItem { Name = Path.GetFileName(f), Path = ModuleConverter.Cached(full, AppContext.BaseDirectory) ?? full, Module = full }
+                    : new PlaylistItem { Name = Path.GetFileName(f), Path = full, Library = Library.KeyOf(f) };
                 Playlist.Add(item);
                 items.Add(item);
             }
@@ -593,7 +600,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             else
             {
-                foreach (var item in items) ApplyInfo(item, ReadInfo(item.Path));
+                foreach (var item in items) ApplyInfo(item, ReadInfo(item));
                 Status = $"{added}.";
             }
         }
@@ -609,6 +616,14 @@ public sealed partial class MainViewModel : ObservableObject
 
     // From this number of files added at once, they are read in the background.
     const int BackgroundReadFrom = 20;
+
+    // The files the playlist takes: MIDI files, and tracker modules (converted when played, see ModuleConverter).
+    static bool IsPlayable(string path) => MidiTools.IsMidiFile(path) || ModuleConverter.IsModule(path);
+
+    // Format, duration and readability of a row (any thread). A module: its format ("XM"), its duration once converted.
+    static (string Standard, string Duration, bool Unreadable) ReadInfo(PlaylistItem item) =>
+        item.Module == null ? ReadInfo(item.Path)
+        : (ModuleConverter.Format(item.Module), SamePath(item.Path, item.Module) ? "" : ReadInfo(item.Path).Duration, false);
 
     // Format, duration and readability of a file (any thread).
     static (string Standard, string Duration, bool Unreadable) ReadInfo(string path)
@@ -640,7 +655,7 @@ public sealed partial class MainViewModel : ObservableObject
         for (int start = 0; start < items.Count; start += GroupSize)
         {
             var group = items.Skip(start).Take(GroupSize).ToList();
-            var infos = await Task.Run(() => group.AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(i => ReadInfo(i.Path)).ToList());
+            var infos = await Task.Run(() => group.AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(ReadInfo).ToList());
             for (int i = 0; i < group.Count; i++) ApplyInfo(group[i], infos[i]);
         }
         if (Status == reading) Status = done;
@@ -747,7 +762,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void OpenFiles(IEnumerable<string> paths)
     {
         var list = paths.ToList();
-        if (!list.Any(p => Directory.Exists(p) || MidiTools.IsMidiFile(p))) return;
+        if (!list.Any(p => Directory.Exists(p) || IsPlayable(p))) return;
         if (Playlist.Count > 0 && !ClearPlaylist()) return;
         AddFiles(list, play: true);
     }
@@ -1033,9 +1048,62 @@ public sealed partial class MainViewModel : ObservableObject
         if (output != null) MidiTools.ReleaseNotes(output, ChannelMixer.Sustain, ChannelMixer.Sostenuto);
     }
 
+    // ---------- Files made for the SoundFont engine ----------
+    // A module (its samples are in the SoundFont of its conversion), or a MIDI file naming its SoundFont (SF_BANK tag,
+    // unless the tag is not read: SoundFonts tab), played on another port: the MIDI OUT switches to the engine, which
+    // loads the file's SoundFont, and the file starts once it is ready (playWhenReady). For this session only: the port
+    // chosen by hand stays the one remembered (PowerMIDI.ini). False: nothing to switch (the engine already, no FluidSynth,
+    // another file).
+    string switchedFor;   // why the MIDI OUT switched, for the status line of the file's start
+
+    bool SwitchToEngineFor(PlaylistItem item, MidiFile midi, double from)
+    {
+        if (IsSoundFontEngine || !SoundFontOutput.IsAvailable) return false;
+        var why = item.Module != null ? $"{ModuleConverter.Format(item.Module)} module"
+                : SoundFonts.ReadTag && SoundFontFinder.TagValue(midi) != null ? $"{SoundFontFinder.Tag} tag" : null;
+        if (why == null) return false;
+        selectedPort = SoundFontOutput.PortName;   // shown in the list, not remembered (not a choice by hand)
+        OnPropertyChanged(nameof(SelectedPort));
+        OpenPort(SoundFontOutput.PortName, SoundFontFor(item, midi));
+        (playWhenReady, playWhenReadyFrom, confirmedPath) = (item, from, item.Path);
+        switchedFor = why;
+        return true;
+    }
+
+    // ---------- Modules (.xm, .mod…) ----------
+    // A module is converted by mod2midi (ModuleConverter) outside the interface's thread, then started from the MIDI
+    // file of its conversion (the row's path from then on), unless another start or Stop came meanwhile (moduleJob: the
+    // number of the last one). The SoundFont engine is checked by StartTrack.
+    int moduleJob;
+
+    async void ConvertAndStart(PlaylistItem item, double from)
+    {
+        int job = ++moduleJob;
+        var module = item.Module;
+        Status = $"Converting {item.Name} (mod2midi)…";
+        try
+        {
+            item.Path = await Task.Run(() => ModuleConverter.Convert(module, AppContext.BaseDirectory));
+            ApplyInfo(item, ReadInfo(item));
+        }
+        catch (Exception ex)
+        {
+            if (job == moduleJob) Status = $"{item.Name}: {ex.Message}";
+            return;
+        }
+        if (job != moduleJob || !Playlist.Contains(item)) return;
+        Run(() => StartTrack(item, from));
+    }
+
     // from: start position (seconds), when the track is played from a point of the position bar.
     void StartTrack(PlaylistItem item, double from = 0)
     {
+        // A module: only with the SoundFont engine (its samples are in the SoundFont of its conversion; a module of sounds
+        // would play others), the MIDI OUT switched to it below (SwitchToEngineFor). Not converted yet (or its conversion
+        // gone): converted first, then started (ConvertAndStart).
+        if (item.Module != null && !IsSoundFontEngine && !SoundFontOutput.IsAvailable) { moduleJob++; Status = $"{item.Name}: module files need SoundFont engine (FluidSynth not found)."; return; }
+        if (item.Module != null && (SamePath(item.Path, item.Module) || !File.Exists(item.Path))) { ConvertAndStart(item, from); return; }
+        moduleJob++;   // a module being converted for another start is not started when its conversion ends
         // Another file with unsaved settings: ask before losing them (once: not again when it waited for the engine).
         if (settingsFile != null && settingsFile != item.Path && confirmedPath != item.Path && !ConfirmLeaveSettings()) return;
         confirmedPath = null;
@@ -1044,6 +1112,8 @@ public sealed partial class MainViewModel : ObservableObject
         // Read first: an unreadable file (its error shown) changes nothing, neither the track being played nor its
         // settings.
         var midi = ReadTrackFile(item.Path);   // with its changes (Event Editor: changes, Record)
+        // A file made for the SoundFont engine on another port: the engine first (the track then starts when it is ready).
+        if (SwitchToEngineFor(item, midi, from)) return;
         // SF2 mode: its SoundFont loaded first, if it is not the engine's (the track then starts when it is ready).
         if (!EngineReadyFor(item, midi, from)) return;
         StopTrack();
@@ -1103,12 +1173,14 @@ public sealed partial class MainViewModel : ObservableObject
         // a file of the Library tab is, the sounds the file changes by SysEx (MT-32 timbres, XG / GS drum kits and part
         // tones: see IsCustomSoundSysEx) and the .syx file sent with it.
         var parts = new List<string>();
+        if (switchedFor != null) { parts.Add($"MIDI OUT switched to SoundFont engine ({switchedFor})"); switchedFor = null; }
         if (LoopStatus is { } loopText) parts.Add(loopText);
         bool custom = midi.GetTrackChunks().SelectMany(c => c.Events).OfType<SysExEvent>().Any(e => MidiTools.IsCustomSoundSysEx(e.Data, std));
         var syxName = MidiTools.AddedSyxFile(item.Path) is { } syx ? Path.GetFileName(syx) : null;
         if (custom) parts.Add(syxName != null ? $"Custom SysEx patches detected ({syxName})" : "Custom SysEx patches detected");
         else if (syxName != null) parts.Add($"SysEx from {syxName}");
         if (item.Library is { } libraryKey) parts.Add(Library.ShownPath(libraryKey));
+        if (item.Module is { } module) parts.Add($"Converted from {ModuleConverter.Format(module)} by mod2midi");
         // A file on several MIDI ports: their channels with the SoundFont engine, merged on a module.
         if (MidiPorts.HasOtherPorts(midi))
         {
@@ -1169,6 +1241,12 @@ public sealed partial class MainViewModel : ObservableObject
         // MainViewModel.Loop.cs) stays active for the library, which would not play it again.
         pb.SendNoteOnEventsForActiveNotes = true;
         pb.SendNoteOffEventsForNonActiveNotes = true;
+        // A jump (position bar, loop, a start from a position) does not start again the notes held across the new
+        // position: by default the playback library sends their Note On there, so that every channel with a note in
+        // progress plays at once (e.g. a module converted by mod2midi: each channel holds its note until the next one, 12
+        // channels at once in CONGON~1.mid at 1:00). The notes held at the old position still get their Note Off when the
+        // playback stops for the jump (InterruptNotesOnStop; measured: DryWetMIDI 8.0.3).
+        pb.TrackNotes = false;
         // After a seek, the pitch bend is sent again by the playback library; the programs and controllers by ChaseState
         // (MainViewModel.Seek.cs), through the mixer: sent by the library on the next start, they would bypass it (the
         // settings in blue replaced by the file's values).
@@ -1278,6 +1356,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     void Stop()
     {
+        moduleJob++;   // a module being converted is not started when its conversion ends
         StopTrack();
         if (current != null) { SetPosition(0); TimeText = $"00:00 / {durationText}"; }
         UpdateNumbers();

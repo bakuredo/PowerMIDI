@@ -14,6 +14,10 @@ public sealed partial class MainViewModel
     static bool SamePath(string a, string b) =>
         a != null && b != null && string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 
+    // Two files of the same bytes (a SoundFont of a module already saved next to the file).
+    static bool SameContent(string a, string b) =>
+        new FileInfo(a).Length == new FileInfo(b).Length && File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
+
     // Saves the current track with the chosen instruments, fixed controllers and effects, and the forced mode.
     // On each modified channel, the bank selects / Program Changes of each passage with an instrument chosen, and
     // every event of a fixed controller in the file, are replaced by the choice.
@@ -28,10 +32,12 @@ public sealed partial class MainViewModel
         var source = settingsFile ?? current?.Path;
         if (source == null) { Status = "No current track to save."; return false; }
         var (channels, modules, forceMode) = SettingsToWrite();
+        // A module (its conversion played, see ModuleConverter): worth saving as it is (its MIDI file and SoundFont).
+        var module = current is { Module: { } m } && SamePath(source, current.Path) ? m : null;
         // Nothing changed: saved only with the right click (a copy of the track, e.g. a file of the Library tab, with
-        // its .syx file in it).
+        // its .syx file in it), or for a module.
         bool unchanged = channels.Count == 0 && forceMode == null && modules.Count == 0 && editedFile == null && !HasPortSettings;
-        if (unchanged && !ask)
+        if (unchanged && !ask && module == null)
         {
             view.ShowMessage("No instrument, setting or effect has been changed.\nRight click: save copy of track anyway.");
             return false;
@@ -41,12 +47,30 @@ public sealed partial class MainViewModel
 
         // Suggested: the folder and name of the last save, otherwise of the track itself (as a .mid; the dialog asks
         // before replacing an existing file); a file of the Library tab (in its cache): the last folder files were added
-        // from, rather than the cache.
-        var suggested = lastSavedTarget ?? source;
+        // from, rather than the cache; a module: its own, rather than the folder of its conversion (ModuleConverter).
+        var suggested = lastSavedTarget ?? module ?? source;
         var folder = lastSavedTarget == null && current?.Library != null && Directory.Exists(lastFolder) ? lastFolder : Path.GetDirectoryName(suggested);
         var target = !ask && lastSavedTarget != null ? lastSavedTarget
                    : view.PickSaveFile(folder, Path.GetFileNameWithoutExtension(suggested) + ".mid");
         if (target == null) return false;
+
+        // A module: the SoundFont of its conversion is saved too, next to the file and of its name (the file finds it
+        // so once the cache of the conversions is emptied, see ModuleConverter). Another SoundFont of that name there is
+        // replaced only if the user agrees (no: kept; cancel: nothing saved).
+        var moduleSoundFont = module != null ? Path.ChangeExtension(source, ".sf2") : null;
+        string soundFontCopy = null;
+        bool otherKept = false;
+        if (moduleSoundFont != null && File.Exists(moduleSoundFont))
+        {
+            var copy = Path.ChangeExtension(target, ".sf2");
+            if (File.Exists(copy) && !SamePath(copy, moduleSoundFont) && !SameContent(copy, moduleSoundFont))
+            {
+                var answer = view.AskYesNoCancel($"{Path.GetFileName(copy)} already exists next to file.\nReplace it with SoundFont of module?");
+                if (answer == null) return false;
+                if (answer == true) soundFontCopy = copy; else otherKept = true;
+            }
+            else soundFontCopy = copy;
+        }
 
         // Re-read from disk, or the copy changed in the Event Editor: the original file is never modified in memory or
         // during playback.
@@ -54,14 +78,24 @@ public sealed partial class MainViewModel
         var report = new List<string>();
         if (editedFile != null) report.Add("events changed in Event Editor (and written with Append / Replace)");
         // Unchanged: the copy has the SysEx of the .syx file of the track, if it was added (see MidiTools.ReadFile).
-        if (unchanged) report.Add(MidiTools.AddedSyxFile(source) is { } syx ? $"copy of track with {Path.GetFileName(syx)} file" : "copy of track, no change");
+        if (unchanged) report.Add(module != null ? $"{ModuleConverter.Format(module)} module converted to MIDI, no change"
+                                  : MidiTools.AddedSyxFile(source) is { } syx ? $"copy of track with {Path.GetFileName(syx)} file" : "copy of track, no change");
         else report.AddRange(WriteSettings(midi, channels, modules, forceMode));
+        // The SoundFont of a module first: the tag below names it by its name alone once it is next to the file.
+        if (soundFontCopy != null && !SamePath(soundFontCopy, moduleSoundFont))
+        {
+            File.Copy(moduleSoundFont, soundFontCopy, true);
+            report.Add($"SoundFont of module saved: {Path.GetFileName(soundFontCopy)}");
+        }
+        if (otherKept) report.Add($"{Path.GetFileName(Path.ChangeExtension(target, ".sf2"))} kept (SoundFont of module not saved)");
         // SF2 mode: the SoundFont the track is played with, named in the file (SF_BANK tag, unless not written: SoundFonts
-        // tab); its name alone when the saved file finds it so (see SoundFontFinder.TagFor).
+        // tab); its name alone when the saved file finds it so (see SoundFontFinder.TagFor). The SoundFont of a module:
+        // its copy saved with the file (another one kept there instead: no tag, the file finds that one by its name).
         if (IsSoundFontEngine && SoundFonts.WriteTag && current != null && SamePath(source, current.Path) && engineSoundFont?.Path is { } soundFont)
         {
-            var value = SoundFontFinder.TagFor(soundFont, target, SoundFonts.Folder);
-            if (SoundFontFinder.WriteTag(midi, value)) report.Add($"{SoundFontFinder.Tag}={value} tag written");
+            var named = moduleSoundFont != null && SamePath(soundFont, moduleSoundFont) ? soundFontCopy : soundFont;
+            var value = named != null ? SoundFontFinder.TagFor(named, target, SoundFonts.Folder) : null;
+            if (value != null && SoundFontFinder.WriteTag(midi, value)) report.Add($"{SoundFontFinder.Tag}={value} tag written");
         }
         MidiTools.WriteFile(midi, target);
 

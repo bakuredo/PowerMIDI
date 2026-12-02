@@ -341,6 +341,7 @@ public sealed partial class EffectsViewModel : ObservableObject
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(IsAvailable));
             OnPropertyChanged(nameof(InfoText));
+            OnPropertyChanged(nameof(InfoToolTip));
         }
     }
 
@@ -348,6 +349,7 @@ public sealed partial class EffectsViewModel : ObservableObject
     // GM2 reverb and chorus in GM2 (universal SysEx); SF2: the reverb and chorus of the SoundFont engine.
     const string Sf2 = InstrumentDefinitions.Sf2Standard;
     string Mode => standard switch { "XG" => "XG", "MT-32" => "MT-32", "GM2" => "GM2", "GS" => "GS", Sf2 => Sf2, _ => "" };
+    bool IsSoundFont => Mode == Sf2;
     public bool IsAvailable => Mode != "";
     // Blocks of the current standard; none in a standard without effects (GM): showing the GS ones grayed out looked
     // as if the tab had not followed the mode.
@@ -388,7 +390,10 @@ public sealed partial class EffectsViewModel : ObservableObject
         "GS" => "GS effects", Sf2 => "SoundFont effects",
         _ => $"{standard} effects",
     };
-    public string InfoText => IsAvailable ? null : $"No effect settings in {standard} mode";
+    // Under the title (null: none): a mode without effects; SF2, whose effects are settings of the engine (PowerMIDI.ini),
+    // not written in the MIDI file by Save.
+    public string InfoText => IsSoundFont ? "SF2 effects not saved in MIDI file" : IsAvailable ? null : $"No effect settings in {standard} mode";
+    public string InfoToolTip => IsSoundFont ? "Kept in PowerMIDI.ini for all files (SoundFont engine settings)" : null;
 
     // Runs a user action; an error is shown instead of crashing.
     internal void Run(Action action)

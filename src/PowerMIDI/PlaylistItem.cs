@@ -11,7 +11,10 @@ public sealed class PlaylistItem : ObservableObject
     bool unreadable;
 
     public string Name { get; init; }
-    public string Path { get; init; }
+    // The file played. A module (.xm, .mod…, see ModuleConverter): the module until it is converted, then the MIDI file
+    // of its conversion (its name and format stay the module's in the playlist).
+    public string Path { get; set; }
+    public string Module { get; init; }   // the module of the row (null: a MIDI file)
     // Standard, duration and unreadable: known when the file is read, possibly after the row was added (many files are
     // read in the background, see MainViewModel.AddFiles).
     public string Standard { get => standard; set => Set(ref standard, value); }

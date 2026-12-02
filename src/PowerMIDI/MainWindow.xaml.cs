@@ -421,7 +421,9 @@ public partial class MainWindow : Window, IMainView
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "MIDI files (*.mid;*.midi;*.kar;*.rmi)|*.mid;*.midi;*.kar;*.rmi|All files|*.*",
+            // MIDI files and tracker modules (converted when played, with the SoundFont engine: ModuleConverter).
+            Filter = "MIDI and module files|*.mid;*.midi;*.kar;*.rmi;*.mod;*.xm;*.s3m;*.it;*.umx" +
+                     "|MIDI files (*.mid;*.midi;*.kar;*.rmi)|*.mid;*.midi;*.kar;*.rmi|Module files (*.mod;*.xm;*.s3m;*.it;*.umx)|*.mod;*.xm;*.s3m;*.it;*.umx|All files|*.*",
             Multiselect = true,
         };
         if (initialFolder != null) dlg.InitialDirectory = initialFolder;
