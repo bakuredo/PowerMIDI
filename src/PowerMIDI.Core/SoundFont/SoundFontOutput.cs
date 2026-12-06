@@ -31,6 +31,13 @@ public sealed class SoundFontOutput : IOutputDevice
 
     const double Margin = 4;   // ms added to the lead: the sequencer's clock counts whole milliseconds
 
+    // Threads computing the voices (synth.cpu-cores; FluidSynth's default: 1): half the logical processors, the physical
+    // cores of a processor with two threads per core. Measured offline (FluidSynth 2.6.2, GeneralUser GS, Ryzen 5 5600X,
+    // 6 cores / 12 threads), time to compute 1 s of sound: 200 voices with the "Best" interpolation 1475 ms on 1 core
+    // (not real time: crackles, see Dates) and 270 ms on 6; 600 voices 783 ms on 6, 707 on 12; the cubic interpolation,
+    // 200 voices: 54 ms on 1, 49 on 6, 81 on 12 (more threads than cores: slower).
+    static int RenderingCores => Math.Clamp(Environment.ProcessorCount / 2, 1, 16);
+
     readonly object gate = new();   // the events (playback thread, interface) and Dispose
     IntPtr settings, synth, sequencer, sequencerEvent, driver;
     short synthClient, ownClient;   // sequencer clients: the synthesizer, and this engine (dated SysEx)
@@ -70,6 +77,7 @@ public sealed class SoundFontOutput : IOutputDevice
             fluid_settings_setint(settings, "synth.dynamic-sample-loading", options.LoadOnDemand ? 1 : 0);
             fluid_settings_setnum(settings, "synth.sample-rate", options.SampleRate);
             fluid_settings_setint(settings, "audio.periods", options.Buffer);
+            fluid_settings_setint(settings, "synth.cpu-cores", RenderingCores);
             // Channels: 16 per MIDI port, for the files on several ports (see MidiPorts, OtherPortsPlayer).
             fluid_settings_setint(settings, "synth.midi-channels", Channels);
             synth = new_fluid_synth(settings);
@@ -218,8 +226,17 @@ public sealed class SoundFontOutput : IOutputDevice
     // events of the engine are dated as evenly as the next ones, and a smaller buffer gives a shorter delay at once.
     // Measured with WASAPI: events played within 2 ms of their spacing, instead of up to 35 ms when given straight to
     // the synthesizer.
-    const double StartMargin = 10, LeadFall = 0.001;   // ms, ms per ms
-    double lead, lastMeasure;
+    // A rendering that has lost time: a burst computed too late (too many voices for the processor: a crackle) is never
+    // made up, the rendering stays that much behind the clock; an estimate falling by 1 ms per second dated the events
+    // further and further ahead of it, the delay growing with each crackle (measured: 11.8 s after 27 s of chords
+    // with a long release and the "Best" interpolation). When the highest lead of the last 300 ms (LeadWindow) is more
+    // than 50 ms (LeadDrop: above the swing of the bursts) below the estimate, the estimate takes it at once: the delay
+    // stayed about 0.2 s in that test, and it is back to normal as soon as the rendering keeps up again.
+    const double StartMargin = 10, LeadFall = 0.001, LeadWindow = 300, LeadDrop = 50;   // ms, ms per ms, ms, ms
+    double lead, lastMeasure, lastLead;   // the estimate, the time and the lead of the last measure
+    // The leads measured in the last LeadWindow ms that a later one has not exceeded (their highest first): the highest
+    // of the window is the first one (a sliding maximum, each measure added and removed once).
+    readonly LinkedList<(double At, double Lead)> leads = new();
 
     void MeasureLead()
     {
@@ -227,6 +244,11 @@ public sealed class SoundFontOutput : IOutputDevice
         double measured = fluid_sequencer_get_tick(sequencer) - now;
         lead = Math.Max(measured, lead - (now - lastMeasure) * LeadFall);
         lastMeasure = now;
+        lastLead = measured;
+        while (leads.Last is { } last && last.Value.Lead <= measured) leads.RemoveLast();
+        leads.AddLast((now, measured));
+        while (leads.First is { } first && first.Value.At < now - LeadWindow) leads.RemoveFirst();
+        if (leads.First.Value.Lead < lead - LeadDrop) lead = leads.First.Value.Lead;
     }
 
     // Date of an event sent now: never before one sent earlier (the order of the events is kept).
@@ -412,8 +434,10 @@ public sealed class SoundFontOutput : IOutputDevice
         lock (gate) { if (synth != IntPtr.Zero) fluid_synth_set_polyphony(synth, voices); }
     }
 
-    // Delay between an event sent and its sound (ms): the lead of the rendering, plus the margin (see Dates).
-    public double Delay => lead + Margin;
+    // Delay between an event sent and its sound (ms): the lead of the rendering, plus the margin (see Dates). A rendering
+    // behind the clock (its lead negative: too many voices) is heard as soon as it is computed: the delay is then the
+    // time from its position to the date of the event.
+    public double Delay => Math.Max(lead + Margin, lead + Margin - lastLead);
 
     // Voices playing now (a note may use several: stereo samples, layers of its preset); at most the polyphony.
     public int ActiveVoices

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using Melanchall.DryWetMidi.Common;
+using Melanchall.DryWetMidi.Core;
 
 namespace PowerMIDI.Core;
 
@@ -13,7 +15,8 @@ namespace PowerMIDI.Core;
 // Command line: mod2midi <source file> <destination folder> <use drum channel> <by inst> <by track>, here 1 0 0:
 // - drum channel 1: the 10th channel of each port plays the module too (a melodic sound through the copy of each
 //   instrument in bank 128), so that a module of 32 channels fits ports A and B (0 leaves the 10th channels out, and
-//   the last channels go to a third port, which the Mixer does not show);
+//   the last channels go to a third port, which the Mixer does not show). With more than 128 instruments, mod2midi
+//   leaves the 10th channels out anyway (same file with 0 and 1: music.xm, 206 instruments);
 // - one track per channel of the module (by inst and by track 0).
 // Measured on an XM of 32 channels (Congo Nights): 0.4 s, a MIDI file of 795 KB and a SoundFont of 2.9 MB.
 public static class ModuleConverter
@@ -46,13 +49,24 @@ public static class ModuleConverter
 
     // Deletes the conversions (PowerMIDI closing): the subfolders of the cache folder named as FolderOf makes them (any
     // other file there is left), then the folder if nothing is left in it. A file still in use stays (next time).
+    // Read-only folders and files lose that attribute first: Windows does not delete them otherwise, and OneDrive marks
+    // the folders it syncs so (seen 2026-12-02: PowerMIDI run from a OneDrive folder, an empty conversion folder left).
     public static void ClearCache(string baseDir)
     {
         var cache = Path.Combine(baseDir, FolderName);
         if (!Directory.Exists(cache)) return;
         foreach (var folder in Directory.EnumerateDirectories(cache).Where(f => ConversionFolder.IsMatch(Path.GetFileName(f))).ToList())
-            try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        try { if (!Directory.EnumerateFileSystemEntries(cache).Any()) Directory.Delete(cache); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { Writable(folder); Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        try { if (!Directory.EnumerateFileSystemEntries(cache).Any()) { Writable(cache); Directory.Delete(cache); } }
+        catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    // A folder and everything in it without the read-only attribute.
+    static void Writable(string folder)
+    {
+        var root = new DirectoryInfo(folder);
+        foreach (var entry in root.EnumerateFileSystemInfos("*", SearchOption.AllDirectories).Append(root))
+            if ((entry.Attributes & FileAttributes.ReadOnly) != 0) entry.Attributes &= ~FileAttributes.ReadOnly;
     }
 
     static readonly System.Text.RegularExpressions.Regex ConversionFolder = new(@"-[0-9A-F]{8}$");
@@ -104,11 +118,48 @@ public static class ModuleConverter
                 var said = $"{output.Result}\n{error.Result}".Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
                 throw new InvalidDataException($"{ExeName} made no MIDI file" + (said != null ? $" ({said})" : "") + ".");
             }
+            FixBanks(midi);
             return midi;
         }
         finally
         {
             if (source != Path.GetFullPath(module) && File.Exists(source)) File.Delete(source);
         }
+    }
+
+    // ---------- Banks ----------
+    // mod2midi numbers the banks from 1 in its MIDI file and from 0 in its SoundFont: instrument n is asked for as bank
+    // n / 128 + 1 and is in bank n / 128. Up to 128 instruments, bank 1 is not in the SoundFont and the engine plays bank 0
+    // instead: the right sound. With more, bank 1 is there (the instruments from 128 on): all the instruments were wrong
+    // (music.xm "Flying On Water": 206 instruments, bank 2 asked for those of bank 1). The banks of the MIDI file are
+    // therefore lowered by 1. A SoundFont that cannot be read: the file is left as it is.
+    static void FixBanks(string midi)
+    {
+        var soundFont = Path.ChangeExtension(midi, ".sf2");
+        if (!File.Exists(soundFont)) return;
+        List<(int Bank, int Program)> presets;
+        try { presets = SoundFontInfo.Read(soundFont).PresetList.Select(p => (p.Bank, p.Program)).ToList(); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { return; }
+        var file = MidiTools.ReadFile(midi);
+        if (FixBanks(file, presets)) MidiTools.WriteFile(file, midi);
+    }
+
+    // Lowers the banks (CC0) of a file by 1 if more of the instruments it asks for are then in the SoundFont; true if
+    // done. The drum channel is not looked at: it plays bank 128 whatever its bank select.
+    public static bool FixBanks(MidiFile file, IEnumerable<(int Bank, int Program)> presets)
+    {
+        var present = presets.ToHashSet();
+        var asked = new HashSet<(int Bank, int Program)>();
+        foreach (var chunk in file.GetTrackChunks())
+        {
+            var bank = new int[16];
+            foreach (var e in chunk.Events.OfType<ChannelEvent>().Where(e => e.Channel != 9))
+                if (e is ControlChangeEvent cc && cc.ControlNumber == 0) bank[cc.Channel] = cc.ControlValue;
+                else if (e is ProgramChangeEvent pc) asked.Add((bank[pc.Channel], pc.ProgramNumber));
+        }
+        if (asked.Count(x => present.Contains((x.Bank - 1, x.Program))) <= asked.Count(present.Contains)) return false;
+        foreach (var cc in file.GetTrackChunks().SelectMany(c => c.Events).OfType<ControlChangeEvent>())
+            if (cc.ControlNumber == 0 && cc.ControlValue > 0) cc.ControlValue = (SevenBitNumber)(cc.ControlValue - 1);
+        return true;
     }
 }

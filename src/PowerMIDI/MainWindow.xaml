@@ -978,7 +978,7 @@
                     ToolTip="Reverb engine of FluidSynth (change restarts engine)"/>
           <TextBlock Grid.Row="2" Text="Interpolation" Margin="0,0,8,4" VerticalAlignment="Center" Foreground="{DynamicResource TextSoftBrush}"/>
           <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Interpolations}" SelectedValue="{Binding Interpolation}"
-                    ToolTip="Quality of sample playback (higher: more CPU)"/>
+                    ToolTip="Quality of sample playback. High and Best: about 5× and 7× CPU of Medium (crackles with hundreds of voices)"/>
           <TextBlock Grid.Row="3" Text="Polyphony" Margin="0,0,8,4" VerticalAlignment="Center" Foreground="{DynamicResource TextSoftBrush}"/>
           <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Polyphonies}" SelectedValue="{Binding Polyphony}"
                     ToolTip="Notes played at once, at most"/>

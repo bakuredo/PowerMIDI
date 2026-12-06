@@ -2,8 +2,9 @@ using PowerMIDI.Core;
 
 namespace PowerMIDI.Tests;
 
-// Reverb and chorus of the SoundFont engine (SoundFontEffects): the defaults recommended by the author of GeneralUser
-// GS, their texts, and PowerMIDI.ini (only the values changed, in FluidSynth's units).
+// Reverb and chorus of the SoundFont engine (SoundFontEffects): the defaults (reverb recommended by the author of
+// GeneralUser GS, chorus chosen by the user, 5 % of global reverb send), their texts, and PowerMIDI.ini (only the values
+// changed, in FluidSynth's units).
 [Collection("ChannelMixer")]   // static values, as the other settings modules
 public class SoundFontEffectsTests
 {
@@ -16,11 +17,13 @@ public class SoundFontEffectsTests
         Assert.Equal(0.3, SoundFontEffects.Real(SoundFontEffects.Damping), 6);
         Assert.Equal(0.8, SoundFontEffects.Real(SoundFontEffects.Width), 6);
         Assert.Equal(0.7, SoundFontEffects.Real(SoundFontEffects.ReverbLevel), 6);
-        Assert.Equal(4, SoundFontEffects.Value(SoundFontEffects.Voices));
-        Assert.Equal(0.55, SoundFontEffects.Real(SoundFontEffects.ChorusLevel), 6);
-        Assert.Equal(0.36, SoundFontEffects.Real(SoundFontEffects.Speed), 6);
-        Assert.Equal(3.6, SoundFontEffects.Real(SoundFontEffects.Depth), 6);
+        Assert.Equal(3, SoundFontEffects.Value(SoundFontEffects.Voices));
+        Assert.Equal(0.17, SoundFontEffects.Real(SoundFontEffects.ChorusLevel), 6);
+        Assert.Equal(0.37, SoundFontEffects.Real(SoundFontEffects.Speed), 6);
+        Assert.Equal(2.0, SoundFontEffects.Real(SoundFontEffects.Depth), 6);
         Assert.Equal(0, SoundFontEffects.Value(SoundFontEffects.Wave));
+        Assert.Equal(5, SoundFontEffects.Value(SoundFontEffects.ReverbSend));
+        Assert.Equal(0, SoundFontEffects.Value(SoundFontEffects.ChorusSend));
         Assert.All(Enumerable.Range(0, SoundFontEffects.Count), p => Assert.False(SoundFontEffects.IsChanged(p)));
     }
 

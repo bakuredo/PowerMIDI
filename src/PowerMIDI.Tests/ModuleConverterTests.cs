@@ -1,3 +1,5 @@
+using Melanchall.DryWetMidi.Common;
+using Melanchall.DryWetMidi.Core;
 using PowerMIDI.Core;
 using Xunit;
 
@@ -81,5 +83,54 @@ public class ModuleConverterTests : IDisposable
         Directory.CreateDirectory(conversion);
         ModuleConverter.ClearCache(root);
         Assert.False(Directory.Exists(Path.Combine(root, "cache")));   // empty: removed too
+    }
+
+    // Bank select and program change of a channel, as mod2midi writes them.
+    static MidiEvent[] Sound(int channel, int bank, int program) => new MidiEvent[]
+    {
+        new ControlChangeEvent((SevenBitNumber)0, (SevenBitNumber)bank) { Channel = (FourBitNumber)channel },
+        new ControlChangeEvent((SevenBitNumber)32, SevenBitNumber.MinValue) { Channel = (FourBitNumber)channel },
+        new ProgramChangeEvent((SevenBitNumber)program) { Channel = (FourBitNumber)channel },
+    };
+
+    static string Sounds(MidiFile file)
+    {
+        var list = new List<string>();
+        int bank = 0;
+        foreach (var e in file.GetTrackChunks().SelectMany(c => c.Events))
+            if (e is ControlChangeEvent cc && cc.ControlNumber == 0) bank = cc.ControlValue;
+            else if (e is ProgramChangeEvent pc) list.Add($"{bank}:{pc.ProgramNumber}");
+        return string.Join(" ", list);
+    }
+
+    [Fact]
+    public void BanksOfTheConversionAreThoseOfItsSoundFont()
+    {
+        // More than 128 instruments: banks 0 and 1 in the SoundFont, 1 and 2 in the MIDI file.
+        var presets = Enumerable.Range(0, 206).Select(n => (n / 128, n % 128)).ToList();
+        var many = new MidiFile(new TrackChunk(Sound(0, 1, 5).Concat(Sound(0, 2, 77)).Concat(Sound(0, 1, 100))));
+        Assert.True(ModuleConverter.FixBanks(many, presets));
+        Assert.Equal("0:5 1:77 0:100", Sounds(many));
+        Assert.False(ModuleConverter.FixBanks(many, presets));   // right already: left as it is
+        Assert.Equal("0:5 1:77 0:100", Sounds(many));
+        // Up to 128: bank 0 only.
+        var few = new MidiFile(new TrackChunk(Sound(0, 1, 5)), new TrackChunk(Sound(9, 1, 3)));
+        Assert.True(ModuleConverter.FixBanks(few, presets.Take(40)));
+        Assert.Equal("0:5 0:3", Sounds(few));
+    }
+
+    [Fact]
+    public void ReadOnlyConversionsAreDeletedToo()
+    {
+        // As OneDrive leaves the folders it syncs: read-only (a file too, here).
+        var conversion = ModuleConverter.FolderOf(Path.Combine(root, "song.xm"), root);
+        Directory.CreateDirectory(conversion);
+        var midi = Path.Combine(conversion, "song.mid");
+        File.WriteAllText(midi, "midi");
+        File.SetAttributes(midi, FileAttributes.ReadOnly);
+        new DirectoryInfo(conversion).Attributes |= FileAttributes.ReadOnly;
+        new DirectoryInfo(Path.Combine(root, "cache")).Attributes |= FileAttributes.ReadOnly;
+        ModuleConverter.ClearCache(root);
+        Assert.False(Directory.Exists(Path.Combine(root, "cache")));
     }
 }

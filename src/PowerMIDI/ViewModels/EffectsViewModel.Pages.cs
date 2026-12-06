@@ -94,7 +94,7 @@ public sealed partial class EffectsViewModel
                 for (int q = first; q < last; q++) SoundFontEffects.Clear(q);
                 Apply(output());
             },
-            OwnToolTip = v => v == 0 ? "Default values (recommended for GeneralUser GS)"
+            OwnToolTip = v => v == 0 ? (first == 0 ? "Default values (recommended for GeneralUser GS)" : "Default values")
                             : v < presets.Length ? $"Approximation of GS {title.ToLowerInvariant()} macro: sets values below. Right click: default values"
                             : "Values set by hand. Right click: default values",
         };

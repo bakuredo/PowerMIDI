@@ -5,11 +5,11 @@ namespace PowerMIDI.Core;
 // Reverb and chorus of the SoundFont engine (FluidSynth), set in the Effects tab in SF2 mode. They are settings of the
 // engine, not of a track: kept from one track to the next, remembered in PowerMIDI.ini ([SoundFont]). A value is the
 // position of its slider (a whole number); FluidSynth's value is position × Scale.
-// Defaults: those recommended for FluidSynth by the author of GeneralUser GS (its README, section 3.0.2): the reverb of
-// FluidSynth 2.4 (room size 0.5, damping 0.3, width 0.8, level 0.7) and a softer chorus than FluidSynth's (4 voices
-// instead of 3, level 0.55 instead of 0.6, speed 0.36 Hz instead of 0.2, depth 3.6 ms instead of 4.25).
+// Defaults: the reverb recommended for FluidSynth by the author of GeneralUser GS (its README, section 3.0.2: the reverb
+// of FluidSynth 2.4, room size 0.5, damping 0.3, width 0.8, level 0.7); the chorus chosen by ear by the user (2026-12-02),
+// lighter than both FluidSynth's and GeneralUser's: 3 voices, level 0.17, speed 0.37 Hz, depth 2.0 ms, sine.
 // Global send (%): a send to the reverb / chorus added to every note of all the channels, whatever their CC91 / CC93 (a
-// file that leaves them at 0 gets some); 0 by default (see SoundFontOutput.SetGlobalSends).
+// file that leaves them at 0 gets some); 5 % of reverb and no chorus by default (see SoundFontOutput.SetGlobalSends).
 public static class SoundFontEffects
 {
     // Block (Reverb / Chorus), label, INI key, slider range and default (positions), scale, decimals and unit of the
@@ -34,12 +34,12 @@ public static class SoundFontEffects
         new("Reverb", "Width", "ReverbWidth", 0, 100, 8, 0.1, 1),
         new("Reverb", "Level", "ReverbLevel", 0, 100, 70, 0.01, 2),
         new("Chorus", "Chorus", "ChorusOn", 0, 1, 1, 1, Choices: OffOn),
-        new("Chorus", "Voices", "ChorusVoices", 0, 99, 4, 1),
-        new("Chorus", "Level", "ChorusLevel", 0, 200, 55, 0.01, 2),
-        new("Chorus", "Speed", "ChorusSpeed", 10, 500, 36, 0.01, 2, " Hz"),
-        new("Chorus", "Depth", "ChorusDepth", 0, 210, 36, 0.1, 1, " ms"),
+        new("Chorus", "Voices", "ChorusVoices", 0, 99, 3, 1),
+        new("Chorus", "Level", "ChorusLevel", 0, 200, 17, 0.01, 2),
+        new("Chorus", "Speed", "ChorusSpeed", 10, 500, 37, 0.01, 2, " Hz"),
+        new("Chorus", "Depth", "ChorusDepth", 0, 210, 20, 0.1, 1, " ms"),
         new("Chorus", "Wave", "ChorusWave", 0, 1, 0, 1, Choices: new[] { "Sine", "Triangle" }),
-        new("Reverb", "Global send", "ReverbGlobalSend", 0, 100, 0, 1, 0, " %"),
+        new("Reverb", "Global send", "ReverbGlobalSend", 0, 100, 5, 1, 0, " %"),
         new("Chorus", "Global send", "ChorusGlobalSend", 0, 100, 0, 1, 0, " %"),
     };
     public static int Count => Params.Length;
