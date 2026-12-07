@@ -25,7 +25,7 @@ public sealed class SoundFontOutput : IOutputDevice
     // The engine is offered only when its library is next to the program.
     public static bool IsAvailable => File.Exists(LibraryPath);
 
-    // Gain at full master volume (SoundFontEngineOptions.Gain), and the master volume (0-1, universal SysEx).
+    // Gain at full master volume (SoundFontEffects.Gain), and the master volume (0-1, universal SysEx).
     volatile float fullGain;
     volatile float masterVolume = 1;
 
@@ -46,6 +46,9 @@ public sealed class SoundFontOutput : IOutputDevice
     Timer leadTimer;
 
     public string SoundFontPath { get; }
+
+    // The engine has the limiter (SoundFontEffects.Limiter when it was created): another value needs a new engine.
+    public bool LimiterOn { get; }
 
     // Library version, e.g. "2.6.2".
     public static string Version
@@ -78,6 +81,10 @@ public sealed class SoundFontOutput : IOutputDevice
             fluid_settings_setnum(settings, "synth.sample-rate", options.SampleRate);
             fluid_settings_setint(settings, "audio.periods", options.Buffer);
             fluid_settings_setint(settings, "synth.cpu-cores", RenderingCores);
+            // Limiter of the output (Effects tab, Global page): taken only when the synthesizer is created (measured
+            // offline, 32 notes at gain 4: peak 7.18 without, 0.9999 with; set afterwards: no effect).
+            LimiterOn = SoundFontEffects.Value(SoundFontEffects.Limiter) == 1;
+            fluid_settings_setint(settings, "synth.limiter.active", LimiterOn ? 1 : 0);
             // Channels: 16 per MIDI port, for the files on several ports (see MidiPorts, OtherPortsPlayer).
             fluid_settings_setint(settings, "synth.midi-channels", Channels);
             synth = new_fluid_synth(settings);
@@ -88,7 +95,7 @@ public sealed class SoundFontOutput : IOutputDevice
             SetDrumChannels(synth);
             SetBasicChannels(synth);
             fluid_synth_set_interp_method(synth, -1, options.Interpolation);
-            fullGain = (float)options.Gain;
+            fullGain = (float)SoundFontEffects.Real(SoundFontEffects.Gain);   // Effects tab, Global page
             fluid_synth_set_gain(synth, fullGain);
 
             // Sequencer clocked by the rendering (no system timer), with the synthesizer and this engine as clients.
@@ -184,7 +191,7 @@ public sealed class SoundFontOutput : IOutputDevice
         {
             // A Note On of velocity 0 is a Note Off.
             case NoteOnEvent on when on.Velocity == 0: item = new(Kind.NoteOff, on.Channel, on.NoteNumber, 0); break;
-            case NoteOnEvent on: item = new(Kind.NoteOn, on.Channel, on.NoteNumber, on.Velocity); break;
+            case NoteOnEvent on: item = new(Kind.NoteOn, on.Channel, on.NoteNumber, Velocity(on.Velocity)); break;   // its dynamics: SetDynamics
             case NoteOffEvent off: item = new(Kind.NoteOff, off.Channel, off.NoteNumber, 0); break;
             case ControlChangeEvent cc: item = new(Kind.Control, cc.Channel, cc.ControlNumber, cc.ControlValue); break;
             case ProgramChangeEvent pc: item = new(Kind.Program, pc.Channel, pc.ProgramNumber, 0); break;
@@ -414,7 +421,7 @@ public sealed class SoundFontOutput : IOutputDevice
         }
     }
 
-    // ---------- Settings taken at once (SoundFonts tab) ----------
+    // ---------- Settings taken at once (SoundFonts tab; the gain: Effects tab, Global page) ----------
     public void SetGain(double gain)
     {
         lock (gate)
@@ -488,23 +495,75 @@ public sealed class SoundFontOutput : IOutputDevice
         }
     }
 
-    // Global sends (percent, 0-100): a send to the reverb / chorus added to every note of all the channels, whatever their
-    // CC91 / CC93. A default modulator without source (SF2 2.01, 8.2.1: its value is 1) on the generator of the send
-    // (tenths of a percent): FluidSynth adds its amount to the send of each note when it starts (the notes playing keep
-    // theirs); a mode reset and CC121 leave it (unlike the generator offsets of a channel: fluid_synth_set_gen).
+    // Global sends (percent, -100..100): a send to the reverb / chorus added to every note of all the channels, whatever
+    // their CC91 / CC93, or taken from it (below 0). A default modulator without source (SF2 2.01, 8.2.1: its value is 1)
+    // on the generator of the send (tenths of a percent): FluidSynth adds its amount to the send of each note when it
+    // starts (the notes playing keep theirs), the total kept at 0 or more; a mode reset and CC121 leave it (unlike the
+    // generator offsets of a channel: fluid_synth_set_gen).
     // Measured offline (FluidSynth 2.6.2, GeneralUser GS piano, CC91 = CC93 = 0): what it adds grows with its amount (50 %:
-    // 2.5 times 20 %), the same after a CC121 or a reset.
+    // 2.5 times 20 %), the same after a CC121 or a reset. With CC91 = CC93 = 127 (the SoundFont's send: 20 %), reverb
+    // (RMS of the wet part) 2.66E-3, -10 % 1.89E-3, -20 % 1.13E-3, -50 % 0.54E-3; chorus 2.06E-3, -10 % 1.37E-3,
+    // -20 % 0.68E-3, -50 % none.
     public void SetGlobalSends(double reverb, double chorus)
     {
         lock (gate)
         {
             if (synth == IntPtr.Zero) return;
-            AddConstantSend(synth, GenReverbSend, reverb * 10);
-            AddConstantSend(synth, GenChorusSend, chorus * 10);
+            AddConstant(synth, GenReverbSend, Math.Clamp(reverb * 10, -1000, 1000));
+            AddConstant(synth, GenChorusSend, Math.Clamp(chorus * 10, -1000, 1000));
         }
     }
 
-    static void AddConstantSend(IntPtr synth, int generator, double amount)
+    // Global filter (Effects tab, Global page): FluidSynth's custom IIR filter, a second filter of every voice beside the
+    // SF2 one (type: 0 off, 1 low pass, 2 high pass), its cutoff (absolute cents) and resonance (centibels) given to every
+    // note by default modulators without source, as the global sends: when the note starts; a mode reset and CC121 leave
+    // them. Not by the generators of the channels (fluid_synth_set_gen, which would change the notes playing too): CC121
+    // sets them back to 0, and the cutoff's 0 (8 Hz) with a low pass is almost silence. The type applies at once, also
+    // to the notes playing.
+    // Measured offline (FluidSynth 2.6.2, GeneralUser GS, saw lead C4; brightness: RMS of the sample-to-sample difference
+    // over RMS): no filter 0.117; low pass 840 Hz 0.050, the same after a CC121 or a reset; with 12 dB of resonance 0.085;
+    // high pass 2 kHz 0.419; a low pass without its cutoff 0.013 (level / 60).
+    public void SetGlobalFilter(int type, double cutoff, double resonance)
+    {
+        lock (gate)
+        {
+            if (synth == IntPtr.Zero) return;
+            AddConstant(synth, GenCustomFilterFc, cutoff);
+            AddConstant(synth, GenCustomFilterQ, resonance);
+            fluid_synth_set_custom_filter(synth, type, 0);
+        }
+    }
+
+    // Attack and release of every note (Global page), in timecents (1200: twice as long): default modulators without source
+    // on the generators of the volume envelope, added to each note's own when it starts (the per channel ones of CC73 / CC72
+    // too, see AddSoundControllers). Measured offline (FluidSynth 2.6.2, GeneralUser GS strings): release to -40 dB 660 ms,
+    // 2150 ms with +2400, 160 ms with -2400; time to half the peak 100 ms, 160 ms with +2400 attack, 660 ms with +4800.
+    public void SetGlobalEnvelope(double attack, double release)
+    {
+        lock (gate)
+        {
+            if (synth == IntPtr.Zero) return;
+            AddConstant(synth, GenVolEnvAttack, attack);
+            AddConstant(synth, GenVolEnvRelease, release);
+        }
+    }
+
+    // Dynamics (Global page, %): the velocity of every note started is v' = 127 (v / 127)^(dynamics / 100): 100 as
+    // played; less, the soft notes louder (0: all at 127); more, softer. Done here, on the notes given to the engine
+    // (the file's, the keyboard's, both ports): FluidSynth's default modulator of the velocity on the attenuation cannot
+    // do it for every SoundFont, those with their own (GeneralUser GS) keep it (measured offline: velocity 30 against 127
+    // -19.2 dB whatever the default one; SEGAudio, without its own: -25.1 dB, 0 dB with it at 0). The velocity also
+    // chooses among the samples of an instrument (layers): the sound changes as with a velocity played.
+    volatile float velocityPower = 1;
+
+    public void SetDynamics(int percent) => velocityPower = Math.Max(percent, 0) / 100f;
+
+    int Velocity(int velocity) => VelocityCurve(velocity, velocityPower);
+
+    public static int VelocityCurve(int velocity, double power) =>
+        power == 1 || velocity <= 0 ? velocity : Math.Clamp((int)Math.Round(127 * Math.Pow(velocity / 127.0, power)), 1, 127);
+
+    static void AddConstant(IntPtr synth, int generator, double amount)
     {
         var mod = new_fluid_mod();
         if (mod == IntPtr.Zero) return;
@@ -513,7 +572,7 @@ public sealed class SoundFontOutput : IOutputDevice
             fluid_mod_set_source1(mod, 0, 0);   // no source: 1
             fluid_mod_set_source2(mod, 0, 0);
             fluid_mod_set_dest(mod, generator);
-            fluid_mod_set_amount(mod, Math.Clamp(amount, 0, 1000));
+            fluid_mod_set_amount(mod, amount);
             fluid_synth_add_default_mod(synth, mod, SynthAddModOverwrite);   // replaces the previous one (same sources and generator)
         }
         finally { delete_fluid_mod(mod); }

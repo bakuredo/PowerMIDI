@@ -170,6 +170,10 @@ public sealed partial class EffectsViewModel : ObservableObject
         _ => (p == Gm2Effects.ReverbType ? Gm2ReverbTypes : Gm2ChorusTypes).FirstOrDefault(x => x.Value == v)?.Text ?? v.ToString(),
     };
 
+    // Creates the SoundFont engine again (a setting it takes only when created: the limiter of the Global page). Set by
+    // the main view model.
+    public Action RestartEngine { get; set; }
+
     public EffectsViewModel(InstrumentDefinitions defs, Func<IOutputDevice> output, Action<Exception> showError)
     {
         this.defs = defs;
@@ -442,7 +446,8 @@ public sealed partial class EffectsViewModel : ObservableObject
     }
 
     // Reset button: all effects return to the file values (types first), MT-32 and GM2 effects and XG drum setups included.
-    // SF2: the reverb and chorus of the engine return to their defaults.
+    // SF2: the settings of the engine (Global, Reverb, Chorus pages) return to their defaults; the limiter turned off
+    // restarts the engine (see RestartEngine).
     public void Reset()
     {
         var device = output();
@@ -451,6 +456,7 @@ public sealed partial class EffectsViewModel : ObservableObject
             SoundFontEffects.Reset();
             SoundFontEffects.Apply(device as SoundFontOutput);
             Refresh();
+            if (device is SoundFontOutput { LimiterOn: true }) RestartEngine?.Invoke();
             return;
         }
         foreach (var m in ModuleSettings.All) m.ClearAll(m.IsActive() ? device : null);

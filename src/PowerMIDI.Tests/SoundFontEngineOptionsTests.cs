@@ -11,12 +11,12 @@ public class SoundFontEngineOptionsTests
     {
         var options = new SoundFontEngineOptions
         {
-            ReverbEngine = "fdn", Interpolation = 1, Polyphony = 512, LoadOnDemand = true, Gain = 0.75,
+            ReverbEngine = "fdn", Interpolation = 1, Polyphony = 512, LoadOnDemand = true,
             Driver = "dsound", Device = "Casque (USB)", SampleRate = 48000, Buffer = 4,
         };
         var ini = new IniFile();
         options.Write(ini);
-        Assert.Equal("0.75", ini.Get("SoundFont", "Gain"));
+        Assert.Null(ini.Get("SoundFont", "Gain"));   // Effects tab, Global page (SoundFontEffects)
         Assert.Equal("OnDemand", ini.Get("SoundFont", "SampleLoading"));
         Assert.Equal(options, SoundFontEngineOptions.Read(ini));
     }
@@ -28,13 +28,11 @@ public class SoundFontEngineOptionsTests
         ini.Set("SoundFont", "ReverbEngine", "plate");
         ini.Set("SoundFont", "Polyphony", 300);
         ini.Set("SoundFont", "Buffer", 5);
-        ini.Set("SoundFont", "Gain", "9");
         var options = SoundFontEngineOptions.Read(ini);
         var defaults = new SoundFontEngineOptions();
         Assert.Equal(defaults.ReverbEngine, options.ReverbEngine);
         Assert.Equal(defaults.Polyphony, options.Polyphony);
         Assert.Equal(defaults.Buffer, options.Buffer);
-        Assert.Equal(2, options.Gain);   // kept within 0-2
         Assert.Equal(defaults, SoundFontEngineOptions.Read(new IniFile()));
     }
 
@@ -42,7 +40,7 @@ public class SoundFontEngineOptionsTests
     public void Only_creation_settings_restart_the_engine()
     {
         var d = new SoundFontEngineOptions();
-        Assert.False((d with { Gain = 1, Interpolation = 6, Polyphony = 1024 }).NeedsRestart(d));
+        Assert.False((d with { Interpolation = 6, Polyphony = 1024 }).NeedsRestart(d));
         Assert.True((d with { ReverbEngine = "lex" }).NeedsRestart(d));
         Assert.True((d with { LoadOnDemand = true }).NeedsRestart(d));
         Assert.True((d with { Device = "Other" }).NeedsRestart(d));

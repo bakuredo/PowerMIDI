@@ -43,6 +43,7 @@ public sealed partial class MainViewModel : ObservableObject
         this.defs = defs;
         Mixer = new MixerViewModel(defs, () => output, s => Status = s, view.ShowError) { OtherPorts = () => otherPorts };
         Effects = new EffectsViewModel(defs, () => output, view.ShowError);
+        Effects.RestartEngine = () => Run(() => OnEngineSettingChanged(true));   // the limiter (Global page)
         Library = new LibraryViewModel(view, Path.Combine(AppContext.BaseDirectory, "library"), s => Status = s,
                                        path => Run(() => PlayFromLibrary(path)), paths => Run(() => AddFiles(paths)));
         SoundFonts = new SoundFontsViewModel(path => Run(() => OnSoundFontChosen(path)),
@@ -464,7 +465,6 @@ public sealed partial class MainViewModel : ObservableObject
         if (output is SoundFontOutput engine)
         {
             var o = SoundFonts.Options;
-            engine.SetGain(o.Gain);
             engine.SetInterpolation(o.Interpolation);
             engine.SetPolyphony(o.Polyphony);
         }

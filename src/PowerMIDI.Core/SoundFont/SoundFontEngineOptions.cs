@@ -1,19 +1,16 @@
-using System.Globalization;
-
 namespace PowerMIDI.Core;
 
 // Settings of the SoundFont engine, chosen in the SoundFonts tab and remembered in PowerMIDI.ini ([SoundFont]):
 // - taken by FluidSynth when it is created (the engine restarts when one changes): reverb engine, sample loading,
 //   audio output (driver, device, sample rate, buffer);
-// - taken at once: interpolation, polyphony, gain.
-// Defaults: FluidSynth's (the gain: PowerMIDI's, 0.5; FluidSynth's 0.2 is quiet next to a module), WASAPI output.
+// - taken at once: interpolation, polyphony.
+// Defaults: FluidSynth's, WASAPI output. (The gain: Effects tab, Global page, see SoundFontEffects.)
 public sealed record SoundFontEngineOptions
 {
     public string ReverbEngine { get; init; } = "dat";
     public int Interpolation { get; init; } = 4;
     public int Polyphony { get; init; } = 256;
     public bool LoadOnDemand { get; init; }          // samples loaded when a preset is first used, instead of all at load
-    public double Gain { get; init; } = 0.5;
     public string Driver { get; init; } = "wasapi";
     public string Device { get; init; } = "default";
     public int SampleRate { get; init; } = 44100;
@@ -49,14 +46,12 @@ public sealed record SoundFontEngineOptions
             ini.Get("SoundFont", key) is { } v && allowed.Contains(v) ? v : def;
         int Number(string key, int def, IEnumerable<int> allowed) =>
             ini.GetInt("SoundFont", key) is int v && allowed.Contains(v) ? v : def;
-        double gain = double.TryParse(ini.Get("SoundFont", "Gain"), NumberStyles.Float, CultureInfo.InvariantCulture, out var g) ? g : d.Gain;
         return new SoundFontEngineOptions
         {
             ReverbEngine = Text("ReverbEngine", d.ReverbEngine, ReverbEngines.Select(x => x.Value)),
             Interpolation = Number("Interpolation", d.Interpolation, Interpolations.Select(x => x.Value)),
             Polyphony = Number("Polyphony", d.Polyphony, Polyphonies),
             LoadOnDemand = ini.Get("SoundFont", "SampleLoading") == "OnDemand",
-            Gain = Math.Clamp(Math.Round(gain * 20) / 20, 0, 2),
             Driver = Text("AudioDriver", d.Driver, Drivers.Select(x => x.Value)),
             Device = ini.Get("SoundFont", "AudioDevice") is { Length: > 0 } device ? device : d.Device,
             SampleRate = Number("SampleRate", d.SampleRate, SampleRates),
@@ -70,7 +65,6 @@ public sealed record SoundFontEngineOptions
         ini.Set("SoundFont", "Interpolation", Interpolation);
         ini.Set("SoundFont", "Polyphony", Polyphony);
         ini.Set("SoundFont", "SampleLoading", LoadOnDemand ? "OnDemand" : "All");
-        ini.Set("SoundFont", "Gain", Gain.ToString("0.##", CultureInfo.InvariantCulture));
         ini.Set("SoundFont", "AudioDriver", Driver);
         ini.Set("SoundFont", "AudioDevice", Device);
         ini.Set("SoundFont", "SampleRate", SampleRate);

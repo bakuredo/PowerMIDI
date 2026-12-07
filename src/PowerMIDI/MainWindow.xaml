@@ -731,7 +731,9 @@
     <TabItem Header="Library" DataContext="{Binding Library}" d:DataContext="{d:DesignInstance vm:LibraryViewModel}">
     <DockPanel>
       <!-- Collection, Download (files not downloaded yet; Cancel while downloading, with its progress under the row) and
-           Delete downloaded files. 8 px under it, as the first channel under the list of the Mixer tab. -->
+           Delete downloaded files. 8 px under it, as the first channel under the list of the Mixer tab. As the top row of
+           the Mixer and Effects tabs: its icon 5 px from the border of the tab, its buttons at the right edge; the rows
+           under it 5 px from the left border and 6 px from the right one (as the SoundFonts tab and the Effects pages). -->
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
         <Button DockPanel.Dock="Right" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="16" Padding="6,3,5,3" Margin="6,0,0,0" UseLayoutRounding="True"
                 Command="{Binding DeleteDownloadedCommand}" IsEnabled="{Binding IsDownloaded}"
@@ -749,7 +751,7 @@
       </DockPanel>
       <ProgressBar DockPanel.Dock="Top" Height="4" Margin="0,-2,0,6" Maximum="1" Value="{Binding DownloadProgress, Mode=OneWay}"
                    Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVisibility}}" ToolTip="{Binding DownloadText}"/>
-      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" IsEnabled="{Binding HasCollection}">
+      <DockPanel DockPanel.Dock="Top" Margin="5,0,6,6" IsEnabled="{Binding HasCollection}">
         <ComboBox DockPanel.Dock="Right" Width="118" Margin="6,0,0,0" ItemsSource="{x:Static vm:LibraryViewModel.ShowNames}"
                   SelectedIndex="{Binding ShowIndex}" ToolTip="Files shown: all, favorites, played ones, with lyrics…"/>
         <ComboBox DockPanel.Dock="Right" Width="68" Margin="6,0,0,0" ItemsSource="{x:Static vm:LibraryViewModel.FormatNames}"
@@ -777,7 +779,7 @@
           </TextBlock>
         </Grid>
       </DockPanel>
-      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" IsEnabled="{Binding HasCollection}">
+      <DockPanel DockPanel.Dock="Top" Margin="5,0,6,6" IsEnabled="{Binding HasCollection}">
         <Button DockPanel.Dock="Left" Content="&#xE74A;" FontFamily="Segoe MDL2 Assets" FontSize="16" Padding="5,2,4,1" UseLayoutRounding="True" Command="{Binding UpCommand}"
                 ToolTip="Parent folder (Backspace)"/>
         <Button DockPanel.Dock="Left" Content="&#xE8B1;" FontFamily="Segoe MDL2 Assets" FontSize="16" Padding="5,2,5,1" UseLayoutRounding="True" Command="{Binding RandomCommand}"
@@ -797,9 +799,9 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </DockPanel>
-      <TextBlock DockPanel.Dock="Bottom" Margin="2,6,0,0" Text="{Binding CountText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+      <TextBlock DockPanel.Dock="Bottom" Margin="7,6,6,0" Text="{Binding CountText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
       <!-- Details of the row selected (LibraryViewModel: Details), between the list and the count. -->
-      <Border DockPanel.Dock="Bottom" Margin="0,6,0,0" Padding="8,5" Background="{DynamicResource HeaderBrush}"
+      <Border DockPanel.Dock="Bottom" Margin="5,6,6,0" Padding="8,5" Background="{DynamicResource HeaderBrush}"
               BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4"
               Visibility="{Binding HasDetails, Converter={StaticResource BoolToVisibility}}">
         <StackPanel>
@@ -821,11 +823,12 @@
                      Foreground="{DynamicResource TextMutedBrush}" ToolTip="{Binding DetailMore}"/>
         </StackPanel>
       </Border>
-      <TextBlock DockPanel.Dock="Top" Margin="2,12,2,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSoftBrush}"
+      <TextBlock DockPanel.Dock="Top" Margin="7,12,8,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSoftBrush}"
                  Visibility="{Binding HasNoLibrary, Converter={StaticResource BoolToVisibility}}"
                  Text="No library: library\library.db missing next to PowerMIDI.exe."/>
       <!-- On the background of the panel (transparent), as the tabs: one layer only over the background image. -->
       <ListView x:Name="LibraryView" Style="{StaticResource ThemedListView}" Background="Transparent" ItemsSource="{Binding Rows}" SelectionMode="Extended"
+                Margin="5,0,6,0"
                 SelectedItem="{Binding SelectedRow}" SelectionChanged="OnLibrarySelectionChanged"
                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                 GridViewColumnHeader.Click="OnLibraryHeaderClick" PreviewKeyDown="OnLibraryKeyDown"
@@ -911,11 +914,8 @@
       </TextBlock.Style>
     </TextBlock>
     <DockPanel Visibility="{Binding IsEngine, Converter={StaticResource BoolToVisibility}}">
-      <!-- The soundfonts folder, Favorite, Random, Refresh and Open folder (the list of the SoundFonts: in place of the mode,
-           top left). -->
+      <!-- The soundfonts folder, Favorite, Random and Refresh (the list of the SoundFonts: in place of the mode, top left). -->
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-        <Button DockPanel.Dock="Right" Content="&#xE838;" FontFamily="Segoe MDL2 Assets" FontSize="16" Padding="6,3,5,3" Margin="6,0,0,0" UseLayoutRounding="True"
-                Command="{Binding OpenFolderCommand}" ToolTip="{Binding FolderToolTip}"/>
         <Button DockPanel.Dock="Right" Content="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="16" Padding="6,3,5,3" Margin="6,0,0,0" UseLayoutRounding="True"
                 Command="{Binding RefreshCommand}" ToolTip="Refresh list"/>
         <Button DockPanel.Dock="Right" Content="&#xE8B1;" FontFamily="Segoe MDL2 Assets" FontSize="16" Padding="6,3,5,3" Margin="6,0,0,0" UseLayoutRounding="True"
@@ -933,23 +933,27 @@
             </Style>
           </Button.Style>
         </Button>
-        <TextBlock Text="{Binding Folder, StringFormat=Folder: {0}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+        <!-- (5 px from the border of the tab, as the titles of the Mixer and Effects tabs; the buttons at its right edge, as
+             theirs) -->
+        <TextBlock Text="{Binding Folder, StringFormat=Folder: {0}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="5,0,0,0"
                    Foreground="{DynamicResource TextSoftBrush}" ToolTip="{Binding Folder}"/>
       </DockPanel>
       <!-- The SF_BANK tag of the MIDI files (SoundFontFinder): read to choose their SoundFont, written by Save MIDI file;
            at the bottom, under the settings of the engine. -->
-      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,4,0,0">
-        <!-- (Padding 4: same gap above the buttons as below them, down to the border of the tab) -->
-        <DockPanel>
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,8,6,0" Padding="5,4,0,0">
+        <!-- (Padding 4: same gap above the buttons as below them, down to the border of the tab. As the pages of the
+             Effects tab: the line from the left border of the tab, its content 5 px from it, both 6 px from the right one) -->
+        <!-- Both buttons centered (user's choice, 2026-12-07). -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
           <!-- (SF__BANK: the underscore shown, not taken for an access key) -->
-          <ToggleButton Content="Read SF__BANK tag on play" Padding="10,3" Margin="0,0,6,0" IsChecked="{Binding ReadTag}" HorizontalAlignment="Left"
+          <ToggleButton Content="Read SF__BANK tag on play" Padding="10,3" Margin="0,0,6,0" IsChecked="{Binding ReadTag}"
                         ToolTip="SoundFont named by SF_BANK tag of file played first (next to file, or in soundfonts folder)"/>
-          <ToggleButton Content="Write SF__BANK tag on save" Padding="10,3" IsChecked="{Binding WriteTag}" HorizontalAlignment="Left"
+          <ToggleButton Content="Write SF__BANK tag on save" Padding="10,3" IsChecked="{Binding WriteTag}"
                         ToolTip="Save MIDI file in SF2 mode: SoundFont played written in file (SF_BANK tag)"/>
-        </DockPanel>
+        </StackPanel>
       </Border>
       <!-- Settings of the engine (SoundFontEngineOptions): those FluidSynth takes when created restart it (tooltips). -->
-      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,8,0,0">
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,8,6,0" Padding="5,8,0,0">
         <Border.Resources>
           <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
             <Setter Property="Height" Value="22"/>
@@ -985,18 +989,13 @@
           <TextBlock Grid.Row="4" Text="Samples" Margin="0,0,8,4" VerticalAlignment="Center" Foreground="{DynamicResource TextSoftBrush}"/>
           <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding SampleLoadings}" SelectedValue="{Binding LoadOnDemand}"
                     ToolTip="Preload all: more memory, no delay; on demand: little memory, short delay on first use of instrument (change restarts engine)"/>
-          <!-- The last row (gain; state and delay of the engine) a little lower than a row of lists: 2 above, none under. -->
-          <TextBlock Grid.Row="5" Text="Gain" Margin="0,2,8,0" VerticalAlignment="Center" Foreground="{DynamicResource TextSoftBrush}"/>
-          <DockPanel Grid.Row="5" Grid.Column="1" Margin="0,2,0,0">
-            <TextBlock DockPanel.Dock="Right" Width="30" TextAlignment="Right" VerticalAlignment="Center" Text="{Binding GainText}"/>
-            <Slider Minimum="0" Maximum="2" SmallChange="0.05" LargeChange="0.25" IsSnapToTickEnabled="True" TickFrequency="0.05"
-                    Value="{Binding Gain}" VerticalAlignment="Center" ToolTip="Volume of engine at full master volume (FluidSynth default: 0.2)"/>
-          </DockPanel>
-          <!-- The voices playing (state of the engine in the tooltip), beside the gain, as a setting: its value under the
-               text of the lists (7: their inner margin). The delay measured: in the tooltip of Buffer. -->
-          <TextBlock Grid.Row="5" Grid.Column="3" Text="Voices" Margin="0,2,8,0" VerticalAlignment="Center" Foreground="{DynamicResource TextSoftBrush}"
+          <!-- The voices playing (state of the engine in the tooltip), under the settings of the engine, as a setting: the
+               margins of a row of lists (4 under: same gap as between the rows above; 1 at the left: the V lined up with
+               the S of Samples, seen by the user), its value under the text of the lists (7: their inner margin). The delay
+               measured: in the tooltip of Buffer. (The gain: Effects tab, Global page.) -->
+          <TextBlock Grid.Row="5" Text="Voices" Margin="1,0,8,4" VerticalAlignment="Center" Foreground="{DynamicResource TextSoftBrush}"
                      ToolTip="{Binding EngineToolTip}"/>
-          <TextBlock Grid.Row="5" Grid.Column="4" Text="{Binding EngineState}" Margin="7,2,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+          <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding EngineState}" Margin="7,0,0,4" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                      ToolTip="{Binding EngineToolTip}"/>
           <TextBlock Grid.Column="3" Grid.ColumnSpan="2" Text="Audio output" FontWeight="SemiBold" Margin="0,0,0,6"/>
           <TextBlock Grid.Row="1" Grid.Column="3" Text="Driver" Margin="0,0,8,4" VerticalAlignment="Center" Foreground="{DynamicResource TextSoftBrush}"/>
@@ -1026,8 +1025,10 @@
             </Style>
           </TextBlock.Style>
         </TextBlock>
+        <!-- (Its text 5 px from the left border of the tab and 6 px from the right one or the scroll bar, as the pages of the
+             Effects tab) -->
         <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding HasFiles, Converter={StaticResource BoolToVisibility}}">
-          <Grid Margin="0,2,6,0">
+          <Grid Margin="5,2,6,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>

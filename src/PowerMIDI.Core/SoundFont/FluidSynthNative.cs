@@ -146,6 +146,13 @@ static class FluidSynthNative
     public const int ModBipolar = 2, ModSwitch = 12, ModCc = 16;
     public const int GenVibLfoToPitch = 6, GenFilterFc = 8, GenFilterQ = 9, GenChorusSend = 15, GenReverbSend = 16,
                      GenVibLfoDelay = 23, GenVibLfoFreq = 24, GenVolEnvAttack = 34, GenVolEnvDecay = 36, GenVolEnvRelease = 38;
+    // FluidSynth's own generators (not SF2's) of its custom IIR filter: cutoff in absolute cents, Q in centibels.
+    public const int GenCustomFilterFc = 61, GenCustomFilterQ = 62;
+
+    // The custom IIR filter of every voice, beside the SF2 one: type 0 off (FLUID_IIR_DISABLED), 1 low pass, 2 high
+    // pass; flags 0 (Q in dB, its gain corrected).
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int fluid_synth_set_custom_filter(IntPtr synth, int type, int flags);
     public const int SynthAddModOverwrite = 0;   // FLUID_SYNTH_OVERWRITE
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

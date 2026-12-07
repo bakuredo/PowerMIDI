@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows.Input;
 using PowerMIDI.Core;
 
@@ -23,7 +22,6 @@ public sealed class SoundFontsViewModel : ObservableObject
         RefreshCommand = new RelayCommand(Refresh);
         RandomCommand = new RelayCommand(ChooseRandom);
         FavoriteCommand = new RelayCommand(ToggleFavorite);
-        OpenFolderCommand = new RelayCommand(OpenFolder);
         Refresh();
     }
 
@@ -67,10 +65,8 @@ public sealed class SoundFontsViewModel : ObservableObject
     }
 
     string folder;
-    public string Folder { get => folder; private set { if (Set(ref folder, value)) OnPropertyChanged(nameof(FolderToolTip)); } }
-    public string FolderToolTip => $"Open soundfonts folder (place for .sf2 files): {folder}";
+    public string Folder { get => folder; private set => Set(ref folder, value); }
     public ICommand RefreshCommand { get; }
-    public ICommand OpenFolderCommand { get; }
 
     // ---------- The list ----------
     // A SoundFont of the list: its path, its text, whether it is a file of the soundfonts folder (otherwise the one
@@ -186,10 +182,6 @@ public sealed class SoundFontsViewModel : ObservableObject
     public int Buffer { get => options.Buffer; set => Change(options with { Buffer = value }); }
     public string Device { get => options.Device; set { if (value != null) Change(options with { Device = value }); } }
 
-    // Gain: slider 0-2, in steps of 0.05.
-    public double Gain { get => options.Gain; set => Change(options with { Gain = Math.Clamp(Math.Round(value * 20) / 20, 0, 2) }); }
-    public string GainText => options.Gain.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
-
     // Another driver: its devices; the device chosen if it has it, otherwise the default one.
     public string Driver
     {
@@ -240,7 +232,7 @@ public sealed class SoundFontsViewModel : ObservableObject
         if (next.Driver != before.Driver) OnPropertyChanged(nameof(Devices));
         if (next.Driver != before.Driver || next.SampleRate != before.SampleRate) OnPropertyChanged(nameof(Buffers));
         foreach (var name in new[] { nameof(ReverbEngine), nameof(Interpolation), nameof(Polyphony), nameof(LoadOnDemand), nameof(SampleRate),
-                                     nameof(Buffer), nameof(Gain), nameof(GainText), nameof(Driver), nameof(Device) })
+                                     nameof(Buffer), nameof(Driver), nameof(Device) })
             OnPropertyChanged(name);
         if (!updating) engineChanged(restart);
     }
@@ -288,13 +280,6 @@ public sealed class SoundFontsViewModel : ObservableObject
             : new List<string>();
         defaultFile = folderFiles.FirstOrDefault(n => string.Equals(n, defaultFile, StringComparison.OrdinalIgnoreCase)) ?? folderFiles.FirstOrDefault();
         Rebuild();
-    }
-
-    // The folder in the Explorer (created if missing: the place to put .sf2 files).
-    void OpenFolder()
-    {
-        Directory.CreateDirectory(Folder);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Folder}\"") { UseShellExecute = true });
     }
 
     // ---------- Settings (PowerMIDI.ini) ----------

@@ -10,7 +10,7 @@ namespace PowerMIDI.ViewModels;
 // and Part (patch values, partial reserve).
 public sealed partial class EffectsViewModel
 {
-    SettingsPage xgDrums, xgPart, gsDrums, gsPart, gm2Drums, gm2Part, mt32Drums, mt32Part, sf2Reverb, sf2Chorus;
+    SettingsPage xgDrums, xgPart, gsDrums, gsPart, gm2Drums, gm2Part, mt32Drums, mt32Part, sf2Global, sf2Reverb, sf2Chorus;
     readonly List<SettingsPage> pages = new();
     readonly List<EffectBlockViewModel> sf2Blocks = new();
 
@@ -40,11 +40,13 @@ public sealed partial class EffectsViewModel
         gm2Blocks.Add(gm2Part.Block);
         mt32Blocks.Insert(1, mt32Drums.Block);   // Reverb, Drums, Part
         mt32Blocks.Add(mt32Part.Block);
-        sf2Reverb = Sf2Page(12000, 0, SoundFontEffects.ChorusFirst, SoundFontEffects.ReverbSend, "Reverb");
-        sf2Chorus = Sf2Page(12100, SoundFontEffects.ChorusFirst, SoundFontEffects.ChorusEnd, SoundFontEffects.ChorusSend, "Chorus");
+        sf2Global = Sf2GlobalPage(12200);
+        sf2Reverb = Sf2Page(12000, 0, SoundFontEffects.ChorusFirst, "Reverb");
+        sf2Chorus = Sf2Page(12100, SoundFontEffects.ChorusFirst, SoundFontEffects.ChorusEnd, "Chorus");
+        sf2Blocks.Add(sf2Global.Block);   // Global, Reverb, Chorus
         sf2Blocks.Add(sf2Reverb.Block);
         sf2Blocks.Add(sf2Chorus.Block);
-        pages.AddRange(new[] { xgDrums, xgPart, gsDrums, gsPart, gm2Drums, gm2Part, mt32Drums, mt32Part, sf2Reverb, sf2Chorus });
+        pages.AddRange(new[] { xgDrums, xgPart, gsDrums, gsPart, gm2Drums, gm2Part, mt32Drums, mt32Part, sf2Global, sf2Reverb, sf2Chorus });
         // Each page has a range of indexes of its own (SettingsPage.Handles): on the range of another page, its values
         // would go to that one (the SF2 Reverb page on the range of the GS Drums page set the drum map instead).
         if (pages.Where((a, i) => pages.Skip(i + 1).Any(b => Math.Abs(a.BaseIndex - b.BaseIndex) < SettingsPage.Span)).FirstOrDefault() is { } shared)
@@ -67,14 +69,79 @@ public sealed partial class EffectsViewModel
 
     // ---------- SF2 (SoundFont engine) ----------
 
+    // Global page of the SoundFont engine: the filter of every note (type; cutoff and resonance, shown with a filter
+    // only), the attack, release and dynamics of every note, the global sends of the reverb and the chorus, the limiter and
+    // the gain (see SoundFontEffects), given to the engine at once; the limiter, taken when the engine is created, restarts it
+    // (RestartEngine). Settings of the engine, as those of the Reverb and Chorus pages (defaults in place of file values).
+    SettingsPage Sf2GlobalPage(int baseIndex)
+    {
+        int[] parameters = { SoundFontEffects.FilterType, SoundFontEffects.FilterCutoff, SoundFontEffects.FilterResonance,
+                             SoundFontEffects.Attack, SoundFontEffects.Release, SoundFontEffects.Dynamics,
+                             SoundFontEffects.ReverbSend, SoundFontEffects.ChorusSend, SoundFontEffects.Limiter, SoundFontEffects.Gain };
+        // Given to the engine; the limiter not the engine's any more: the engine created again.
+        void Apply(IOutputDevice device)
+        {
+            SoundFontEffects.Apply(device as SoundFontOutput);
+            if (device is SoundFontOutput engine && engine.LimiterOn != (SoundFontEffects.Value(SoundFontEffects.Limiter) == 1)) RestartEngine?.Invoke();
+        }
+        bool FilterOn(int _) => SoundFontEffects.Value(SoundFontEffects.FilterType) != SoundFontEffects.FilterOff;
+        string SectionOf(int p) => p switch
+        {
+            SoundFontEffects.FilterType or SoundFontEffects.FilterCutoff or SoundFontEffects.FilterResonance => "Filter",
+            SoundFontEffects.Attack or SoundFontEffects.Release or SoundFontEffects.Dynamics => "Notes",
+            SoundFontEffects.ReverbSend or SoundFontEffects.ChorusSend => "Sends",
+            _ => "Output",
+        };
+        string ToolTipOf(int p) => p switch
+        {
+            SoundFontEffects.FilterType => ". Second filter of every note (all channels): low pass darker, high pass thinner; at once, playing notes too",
+            SoundFontEffects.FilterCutoff or SoundFontEffects.FilterResonance => ". Every note (all channels); notes started after change",
+            SoundFontEffects.Attack => ". Attack time of every note (all channels), times its own; notes started after change",
+            SoundFontEffects.Release => ". Release time of every note (all channels), times its own; notes started after change",
+            SoundFontEffects.Dynamics => ". Velocity of every note: 100 % as played; less: soft notes louder (0 %: all at full); more: wider contrast; notes started after change",
+            SoundFontEffects.Gain => ". Volume of engine at full master volume (FluidSynth default: 0.20); at once",
+            SoundFontEffects.Limiter => ". Keeps output peaks below clipping (high gain, many notes); change restarts engine",
+            _ => $". Added to {(p == SoundFontEffects.ReverbSend ? "reverb" : "chorus")} send of every note (all channels), whatever CC{(p == SoundFontEffects.ReverbSend ? 91 : 93)} of file; below 0: taken from it (SoundFont with too much {(p == SoundFontEffects.ReverbSend ? "reverb" : "chorus")}); notes started after change",
+        };
+        return new SettingsPage(this, baseIndex, parameters.Length)
+        {
+            Params = parameters.Select(p =>
+            {
+                var param = SoundFontEffects.Params[p];
+                return new PageParam
+                {
+                    Label = param.Label, Section = SectionOf(p),
+                    Min = param.Min, Max = param.Max, Format = v => SoundFontEffects.Format(p, v),
+                    Choices = param.Choices != null ? IndexedChoices(param.Choices) : null,
+                    Visible = p is SoundFontEffects.FilterCutoff or SoundFontEffects.FilterResonance ? FilterOn : null,
+                    ToolTipSuffix = () => ToolTipOf(p),
+                };
+            }).ToList(),
+            GroupLabels = Array.Empty<string>(),
+            Value = (_, _, p) => SoundFontEffects.Value(parameters[p]),
+            FileValue = (_, _, p) => SoundFontEffects.DefaultOf(parameters[p]),   // the cutoff: that of the filter type
+            IsFixed = (_, _, p) => SoundFontEffects.IsChanged(parameters[p]),
+            IsNoteFixed = (_, _) => false, IsGroupFixed = _ => false,
+            Set = (device, _, _, p, v) => { SoundFontEffects.Set(parameters[p], v); Apply(device); },
+            Clear = (device, _, _, p) =>
+            {
+                foreach (int q in parameters) if (p < 0 || q == parameters[p]) SoundFontEffects.Clear(q);
+                Apply(device);
+            },
+            IsActive = () => output() is SoundFontOutput,
+            SourceText = "default",
+            DescribePrefix = (_, _) => "Global",
+        }.Build("Global", "Global", "");
+    }
+
     // Reverb or Chorus page of the SoundFont engine: a list of presets (SoundFontEffects.PresetsOf), then the parameters
-    // first .. last - 1 of SoundFontEffects, then its global send (row r: parameters[r - 1]), given to the engine at once.
-    // Its values are settings of the engine (defaults in place of file values; right click: back to the default). The
-    // list shows the preset the values are (the send aside); values set by hand: none chosen, "Custom" beside it.
-    SettingsPage Sf2Page(int baseIndex, int first, int last, int send, string title)
+    // first .. last - 1 of SoundFontEffects (row r: parameters[r - 1]), given to the engine at once. Its values are
+    // settings of the engine (defaults in place of file values; right click: back to the default). The list shows the
+    // preset the values are; values set by hand: none chosen, "Custom" beside it. (Their global sends: Global page.)
+    SettingsPage Sf2Page(int baseIndex, int first, int last, string title)
     {
         void Apply(IOutputDevice device) => SoundFontEffects.Apply(device as SoundFontOutput);
-        var parameters = Enumerable.Range(first, last - first).Append(send).ToArray();
+        var parameters = Enumerable.Range(first, last - first).ToArray();
         int Of(int row) => parameters[row - 1];
         var presets = SoundFontEffects.PresetsOf(first);
         int Shown() => SoundFontEffects.PresetIndex(first) is int index and >= 0 ? index : presets.Length;
@@ -107,8 +174,6 @@ public sealed partial class EffectsViewModel
                 {
                     Label = param.Label, Min = param.Min, Max = param.Max, Format = v => SoundFontEffects.Format(p, v),
                     Choices = param.Choices != null ? IndexedChoices(param.Choices) : null,
-                    ToolTipSuffix = p == send ? () => $". Added to {title.ToLowerInvariant()} send of every note (all channels), whatever CC{(p == SoundFontEffects.ReverbSend ? 91 : 93)} of file; notes started after change"
-                                              : null,
                 };
             }).Prepend(presetRow).ToList(),
             GroupLabels = Array.Empty<string>(),
