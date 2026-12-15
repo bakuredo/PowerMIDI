@@ -732,10 +732,11 @@
     <DockPanel>
       <!-- Collection, Download (files not downloaded yet; Cancel while downloading, with its progress under the row) and
            Delete downloaded files. 8 px under it, as the first channel under the list of the Mixer tab. As the top row of
-           the Mixer and Effects tabs: its icon 5 px from the border of the tab, its buttons at the right edge; the rows
-           under it 5 px from the left border and 6 px from the right one (as the SoundFonts tab and the Effects pages). -->
+           the Mixer and Effects tabs: its icon 5 px from the border of the tab; the rows under it 5 px from the left border
+           and 6 px from the right one (as the SoundFonts tab and the Effects pages); Delete lined up with the list of the
+           files shown under it (6 px from the right border, user's choice 2026-12-07). -->
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-        <Button DockPanel.Dock="Right" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="16" Padding="6,3,5,3" Margin="6,0,0,0" UseLayoutRounding="True"
+        <Button DockPanel.Dock="Right" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="16" Padding="6,3,5,3" Margin="6,0,6,0" UseLayoutRounding="True"
                 Command="{Binding DeleteDownloadedCommand}" IsEnabled="{Binding IsDownloaded}"
                 ToolTip="Delete downloaded files of collection (zip and files taken from it; downloaded again when needed)"/>
         <Button DockPanel.Dock="Right" Content="Download" Padding="10,2" Margin="6,0,0,0" Command="{Binding DownloadCommand}"
@@ -940,11 +941,12 @@
       </DockPanel>
       <!-- The SF_BANK tag of the MIDI files (SoundFontFinder): read to choose their SoundFont, written by Save MIDI file;
            at the bottom, under the settings of the engine. -->
-      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,8,6,0" Padding="5,4,0,0">
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,8,6,0" Padding="0,4,0,0">
         <!-- (Padding 4: same gap above the buttons as below them, down to the border of the tab. As the pages of the
-             Effects tab: the line from the left border of the tab, its content 5 px from it, both 6 px from the right one) -->
-        <!-- Both buttons centered (user's choice, 2026-12-07). -->
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+             Effects tab: the line from the left border of the tab, 6 px from the right one) -->
+        <!-- Both buttons at the left, against the border of the tab, where the line starts (user's choice, 2026-12-07:
+             not centered, no margin). -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
           <!-- (SF__BANK: the underscore shown, not taken for an access key) -->
           <ToggleButton Content="Read SF__BANK tag on play" Padding="10,3" Margin="0,0,6,0" IsChecked="{Binding ReadTag}"
                         ToolTip="SoundFont named by SF_BANK tag of file played first (next to file, or in soundfonts folder)"/>
