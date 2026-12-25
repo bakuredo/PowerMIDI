@@ -1052,15 +1052,23 @@ public sealed partial class MainViewModel : ObservableObject
     // A module (its samples are in the SoundFont of its conversion), or a MIDI file naming its SoundFont (SF_BANK tag,
     // unless the tag is not read: SoundFonts tab), played on another port: the MIDI OUT switches to the engine, which
     // loads the file's SoundFont, and the file starts once it is ready (playWhenReady). For this session only: the port
-    // chosen by hand stays the one remembered (PowerMIDI.ini). False: nothing to switch (the engine already, no FluidSynth,
-    // another file).
+    // chosen by hand stays the one remembered (PowerMIDI.ini). A tag whose SoundFont is not found: the port is kept (the
+    // file plays there; the missing name in the status line). False: nothing to switch (the engine already, no
+    // FluidSynth, another file, a SoundFont not found).
     string switchedFor;   // why the MIDI OUT switched, for the status line of the file's start
+    string tagMissing;    // the SoundFont the tag of the file names, not found: the port kept (status line of its start)
 
     bool SwitchToEngineFor(PlaylistItem item, MidiFile midi, double from)
     {
+        tagMissing = null;
         if (IsSoundFontEngine || !SoundFontOutput.IsAvailable) return false;
-        var why = item.Module != null ? $"{ModuleConverter.Format(item.Module)} module"
-                : SoundFonts.ReadTag && SoundFontFinder.TagValue(midi) != null ? $"{SoundFontFinder.Tag} tag" : null;
+        string why = null;
+        if (item.Module != null) why = $"{ModuleConverter.Format(item.Module)} module";
+        else if (SoundFonts.ReadTag && SoundFontFinder.TagValue(midi) != null)
+        {
+            if (SoundFontFinder.TagPath(item.Path, midi, SoundFonts.Folder, out var missing) != null) why = $"{SoundFontFinder.Tag} tag";
+            else tagMissing = missing;
+        }
         if (why == null) return false;
         selectedPort = SoundFontOutput.PortName;   // shown in the list, not remembered (not a choice by hand)
         OnPropertyChanged(nameof(SelectedPort));
@@ -1174,6 +1182,7 @@ public sealed partial class MainViewModel : ObservableObject
         // tones: see IsCustomSoundSysEx) and the .syx file sent with it.
         var parts = new List<string>();
         if (switchedFor != null) { parts.Add($"MIDI OUT switched to SoundFont engine ({switchedFor})"); switchedFor = null; }
+        if (tagMissing != null) { parts.Add($"{SoundFontFinder.Tag} file not found: {tagMissing} (MIDI OUT kept)"); tagMissing = null; }
         if (LoopStatus is { } loopText) parts.Add(loopText);
         bool custom = midi.GetTrackChunks().SelectMany(c => c.Events).OfType<SysExEvent>().Any(e => MidiTools.IsCustomSoundSysEx(e.Data, std));
         var syxName = MidiTools.AddedSyxFile(item.Path) is { } syx ? Path.GetFileName(syx) : null;

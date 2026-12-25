@@ -540,14 +540,17 @@ public sealed class OtherPortsPlayer : IDisposable
     }
 
     // State of the channels after events: bank (MSB, LSB) and program, the last value of each other controller, each
-    // RPN with its last data (then the RPN selected last), the pitch bend and the channel pressure (the drum parts: see
-    // SendState).
+    // RPN and NRPN with its last data (then the parameter selected last), the pitch bend and the channel pressure (the
+    // drum parts: see SendState).
+    // A data entry (CC6, CC38) writes the parameter selected before it, as NrpnState reads them: an RPN (CC101 / CC100)
+    // or an NRPN (CC99 / CC98), selecting one deselecting the other; none selected (or 7F 7F): nothing written. Each part
+    // of its data (MSB, LSB) is sent again only if the file sent it.
     static IEnumerable<PortEvent> State(IEnumerable<PortEvent> before)
     {
         var program = new Dictionary<(int, int), ProgramChangeEvent>();
         var controls = new SortedDictionary<(int, int, int), int>();
-        var rpnData = new Dictionary<(int, int), Dictionary<(int, int), (int Msb, int Lsb)>>();
-        var rpnSelected = new Dictionary<(int, int), (int Msb, int Lsb)>();
+        var paramData = new Dictionary<(int, int), Dictionary<(bool Rpn, int Msb, int Lsb), (int Msb, int Lsb)>>();
+        var selected = new Dictionary<(int, int), (bool Rpn, int Msb, int Lsb)>();
         var bend = new Dictionary<(int, int), PitchBendEvent>();
         var pressure = new Dictionary<(int, int), ChannelAftertouchEvent>();
         foreach (var e in before)
@@ -562,21 +565,27 @@ public sealed class OtherPortsPlayer : IDisposable
                 case ControlChangeEvent cc:
                 {
                     int number = cc.ControlNumber, value = cc.ControlValue;
-                    var selected = rpnSelected.GetValueOrDefault(key, (127, 127));
-                    if (number == 101) rpnSelected[key] = (value, selected.Item2);
-                    else if (number == 100) rpnSelected[key] = (selected.Item1, value);
+                    (bool Rpn, int Msb, int Lsb) now = selected.GetValueOrDefault(key, (false, -1, -1));
+                    if (number is 101 or 100 or 99 or 98)
+                    {
+                        bool rpn = number is 101 or 100;
+                        if (now.Rpn != rpn) now = (rpn, -1, -1);   // the other kind deselected
+                        selected[key] = number is 101 or 99 ? (rpn, value, now.Lsb) : (rpn, now.Msb, value);
+                    }
                     else if (number is 6 or 38)
                     {
-                        if (!rpnData.TryGetValue(key, out var data)) rpnData[key] = data = new();
-                        (int Msb, int Lsb) old = data.GetValueOrDefault(selected);
-                        data[selected] = number == 6 ? (value, old.Lsb) : (old.Msb, value);
+                        if (now.Msb < 0 || now.Lsb < 0 || (now.Msb == 127 && now.Lsb == 127)) break;   // no parameter selected
+                        if (!paramData.TryGetValue(key, out var data)) paramData[key] = data = new();
+                        (int Msb, int Lsb) old = data.GetValueOrDefault(now, (-1, -1));
+                        data[now] = number == 6 ? (value, old.Lsb) : (old.Msb, value);
                     }
                     else controls[(key.Item1, key.Item2, number)] = value;
                     break;
                 }
             }
         }
-        foreach (var key in program.Keys.Union(controls.Keys.Select(k => (k.Item1, k.Item2))).Union(rpnData.Keys).Union(bend.Keys).Union(pressure.Keys).Distinct())
+        foreach (var key in program.Keys.Union(controls.Keys.Select(k => (k.Item1, k.Item2))).Union(paramData.Keys).Union(selected.Keys)
+                                    .Union(bend.Keys).Union(pressure.Keys).Distinct())
         {
             var (port, channel) = key;
             PortEvent Out(MidiEvent m) => new(0, port, m);
@@ -585,18 +594,18 @@ public sealed class OtherPortsPlayer : IDisposable
             if (program.TryGetValue(key, out var pc)) yield return Out(pc);
             foreach (var ((p, c, number), value) in controls)
                 if (p == port && c == channel && number is not (0 or 32)) yield return Out(Cc(channel, number, value));
-            if (rpnData.TryGetValue(key, out var data))
-                foreach (var ((msb, lsb), (dataMsb, dataLsb)) in data.Where(d => d.Key != (127, 127)))
+            if (paramData.TryGetValue(key, out var data))
+                foreach (var ((rpn, msb, lsb), (dataMsb, dataLsb)) in data)
                 {
-                    yield return Out(Cc(channel, 101, msb));
-                    yield return Out(Cc(channel, 100, lsb));
-                    yield return Out(Cc(channel, 6, dataMsb));
-                    yield return Out(Cc(channel, 38, dataLsb));
+                    yield return Out(Cc(channel, rpn ? 101 : 99, msb));
+                    yield return Out(Cc(channel, rpn ? 100 : 98, lsb));
+                    if (dataMsb >= 0) yield return Out(Cc(channel, 6, dataMsb));
+                    if (dataLsb >= 0) yield return Out(Cc(channel, 38, dataLsb));
                 }
-            if (rpnSelected.TryGetValue(key, out var last))
+            if (selected.TryGetValue(key, out var last))
             {
-                yield return Out(Cc(channel, 101, last.Msb));
-                yield return Out(Cc(channel, 100, last.Lsb));
+                if (last.Msb >= 0) yield return Out(Cc(channel, last.Rpn ? 101 : 99, last.Msb));
+                if (last.Lsb >= 0) yield return Out(Cc(channel, last.Rpn ? 100 : 98, last.Lsb));
             }
             if (bend.TryGetValue(key, out var b)) yield return Out(b);
             if (pressure.TryGetValue(key, out var a)) yield return Out(a);

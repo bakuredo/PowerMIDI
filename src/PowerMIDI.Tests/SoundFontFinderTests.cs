@@ -78,6 +78,23 @@ public sealed class SoundFontFinderTests : IDisposable
         Assert.Equal((same, SoundFontFinder.Source.SameName, "Gone.sf2"), (found.Path, found.From, found.Missing));
     }
 
+    // A tag naming a network share or a device: not opened (a file could otherwise make PowerMIDI connect to a computer
+    // it names); its file name alone looked for, next to the MIDI file and in the soundfonts folder.
+    [Fact]
+    public void Network_path_of_tag_not_opened()
+    {
+        var local = File(@"Album\Bank.sf2");
+        var found = Find(@"Album\song.mid", Tagged(@"SF_BANK=\\example.invalid\share\Bank.sf2"));
+        Assert.Equal((local, SoundFontFinder.Source.Tag), (found.Path, found.From));
+        var device = Find(@"Album\song.mid", Tagged(@"SF_BANK=//?/UNC/example.invalid/share/Bank.sf2"));
+        Assert.Equal(local, device.Path);
+
+        var gone = Find(@"Other\song.mid", Tagged(@"SF_BANK=\\example.invalid\share\Gone.sf2"));
+        Assert.Equal((Default, SoundFontFinder.Source.Default, @"\\example.invalid\share\Gone.sf2"), (gone.Path, gone.From, gone.Missing));
+        Assert.Null(SoundFontFinder.TagPath(Path.Combine(root, @"Other\song.mid"), Tagged(@"SF_BANK=\\example.invalid\share\"), soundFonts, out var missing));
+        Assert.Equal(@"\\example.invalid\share\", missing);
+    }
+
     [Fact]
     public void Only_soundfont_of_folder_or_the_one_named_after_it()
     {

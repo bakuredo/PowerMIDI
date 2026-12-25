@@ -141,6 +141,28 @@ public class MidiPortsTests
         Wait(() => follow.Texts().Contains("1:cc1/120=0"));
     }
 
+    [Fact]
+    public void Player_restores_RPN_and_NRPN_data_apart_after_jump()
+    {
+        // Port B, channel 1: pitch bend range 12 (RPN 0), then a GS vibrato rate NRPN (1 / 8) at 80: the second data
+        // entry writes the NRPN, not the bend range.
+        var midi = new MidiFile(
+            Track(null, (0, new SetTempoEvent(500000))),
+            Track(0, (0, Pc(0, 5))),
+            Track(1, (0, Cc(0, 101, 0)), (0, Cc(0, 100, 0)), (0, Cc(0, 6, 12)),
+                     (0, Cc(0, 99, 1)), (0, Cc(0, 98, 8)), (0, Cc(0, 6, 80)), (200, On(0, 60)), (300, Off(0, 60))))
+        { TimeDivision = new TicksPerQuarterNoteTimeDivision(96) };
+        var (main, others) = MidiPorts.Split(midi);
+        var follow = new Follow();
+        Interlocked.Exchange(ref follow.Tick, 100);   // the player starts there: the state before it sent
+        using var player = new OtherPortsPlayer(others, main.GetTempoMap(), follow.Position, follow.Send, () => 0);
+        follow.WaitFirstLook();
+
+        var expected = new[] { "1:cc1/101=0", "1:cc1/100=0", "1:cc1/6=12", "1:cc1/99=1", "1:cc1/98=8", "1:cc1/6=80", "1:cc1/99=1", "1:cc1/98=8" };
+        Wait(() => follow.Texts().Count(t => t.StartsWith("1:cc1/")) >= expected.Length);
+        Assert.Equal(expected, follow.Texts().Where(t => t.StartsWith("1:cc1/")));
+    }
+
     static Dictionary<int, PortPassages> Passages(MidiFile midi) => new()
     {
         [1] = new PortPassages(InstrumentPassages.Read(midi, true, chunk => MidiPorts.TrackPort(chunk) == 1),

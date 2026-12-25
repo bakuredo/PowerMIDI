@@ -1284,6 +1284,10 @@ public sealed class MixerViewModel : ObservableObject
                 if (ChannelMixer.IsFixed(k, c)) { ChannelMixer.ClearController(null, k, c); had = true; }
             if (ChannelMixer.Muted[c]) { SetMute(c, false, false); had = true; }
         }
+        // The mutes of the rows of port B: the row only (the player of the next track takes it, see RefreshOtherPorts).
+        foreach (var ch in OtherChannels)
+            if (ch.IsMuted) { Update(ch, () => ch.IsMuted = false); had = true; }
+        UpdateSolo();
         had |= PortInstruments.Clear();   // the instruments, fixed values and drum parts of the rows of port B
         had |= PortControllers.Clear();
         had |= PortRhythm.Clear();

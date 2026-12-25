@@ -186,8 +186,10 @@ public sealed partial class MainViewModel
         current = item;
 
         var muted = (bool[])ChannelMixer.Muted.Clone();   // mutes are a listening aid, not saved: kept
+        var otherMuted = Mixer.OtherChannels.Where(r => r.IsMuted).ToList();   // those of the rows of port B too
         ClearManualSettings();   // forced mode included: back to Auto, the saved file starts with that mode's reset
         for (int c = 0; c < 16; c++) if (muted[c]) Mixer.SetMute(c, true, false);
+        foreach (var row in otherMuted) Mixer.SetOtherPortMute(row, true);
         savedSignature = "";
         lastSavedTarget = item.Path;   // a file saved by PowerMIDI: the next saves go to it without asking
         settingsFile = item.Path;

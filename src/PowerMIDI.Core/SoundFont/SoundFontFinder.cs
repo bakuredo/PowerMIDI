@@ -81,18 +81,35 @@ public static class SoundFontFinder
 
     static bool Same(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 
+    // The SoundFont the SF_BANK tag of a file names, if it is found (see Find, step 1); null otherwise (no tag, or its
+    // file not found: Missing). A path of the network or of a device (\\server\share\…, \\?\…, \\.\…) is not opened:
+    // only its file name is looked for, next to the MIDI file and in the soundfonts folder. Otherwise a file could make
+    // PowerMIDI connect to a computer it names (and send it the Windows credentials of the user) just by being played.
+    public static string TagPath(string midiPath, MidiFile midi, string soundFontsFolder, out string missing)
+    {
+        missing = null;
+        if (midi == null || TagValue(midi) is not { Length: > 0 } name) return null;
+        string folder = Path.GetDirectoryName(Path.GetFullPath(midiPath));
+        string[] candidates;
+        if (IsNetworkPath(name))
+        {
+            var file = Path.GetFileName(name.TrimEnd('\\', '/'));
+            candidates = file.Length > 0 ? new[] { Path.Combine(folder, file), Path.Combine(soundFontsFolder, file) } : Array.Empty<string>();
+        }
+        else candidates = Path.IsPathRooted(name) ? new[] { name } : new[] { Path.Combine(folder, name), Path.Combine(soundFontsFolder, name) };
+        if (candidates.FirstOrDefault(File.Exists) is { } found) return Path.GetFullPath(found);
+        missing = name;
+        return null;
+    }
+
+    // A path that starts with two separators: a network share (UNC) or a device (\\?\, \\.\).
+    static bool IsNetworkPath(string path) => path.Length >= 2 && path[0] is '\\' or '/' && path[1] is '\\' or '/';
+
     // midi: the file read (its tag), or null (not read: no tag). defaultPath: the SoundFonts tab's choice (null: none).
     public static Result Find(string midiPath, MidiFile midi, string soundFontsFolder, string defaultPath)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(midiPath));
-        string missing = null;
-
-        if (midi != null && TagValue(midi) is { Length: > 0 } name)
-        {
-            var candidates = Path.IsPathRooted(name) ? new[] { name } : new[] { Path.Combine(folder, name), Path.Combine(soundFontsFolder, name) };
-            if (candidates.FirstOrDefault(File.Exists) is { } found) return new Result(Path.GetFullPath(found), Source.Tag);
-            missing = name;
-        }
+        if (TagPath(midiPath, midi, soundFontsFolder, out var missing) is { } tagged) return new Result(tagged, Source.Tag);
 
         var sameName = Path.Combine(folder, Path.GetFileNameWithoutExtension(midiPath) + ".sf2");
         if (File.Exists(sameName)) return new Result(sameName, Source.SameName, missing);
