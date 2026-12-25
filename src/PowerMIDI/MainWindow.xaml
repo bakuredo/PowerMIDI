@@ -1082,6 +1082,9 @@
           <Run Text="Powered by"/>
           <Hyperlink NavigateUri="https://melanchall.github.io/drywetmidi/" RequestNavigate="OnLinkNavigate"
                      Foreground="{DynamicResource AccentBrush}" ToolTip="https://melanchall.github.io/drywetmidi/">DryWetMIDI</Hyperlink>
+          <Run Text="and"/>
+          <Hyperlink NavigateUri="https://www.fluidsynth.org/" RequestNavigate="OnLinkNavigate"
+                     Foreground="{DynamicResource AccentBrush}" ToolTip="https://www.fluidsynth.org/">FluidSynth</Hyperlink>
         </TextBlock>
         <!-- The project page (source code, releases): the GitHub mark, in the text color of the theme (brighter under the
              mouse). The whole disc is clickable (a transparent circle under the mark: its cut-out cat too). -->
