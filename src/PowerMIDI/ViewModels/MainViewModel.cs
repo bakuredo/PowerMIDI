@@ -1070,6 +1070,9 @@ public sealed partial class MainViewModel : ObservableObject
             else tagMissing = missing;
         }
         if (why == null) return false;
+        // No port remembered yet (first use, PowerMIDI.ini without one): the port used so far becomes the remembered one,
+        // as if chosen by hand. Otherwise the engine would be saved at close, and the next session would start on it.
+        savedPort ??= outputName;
         selectedPort = SoundFontOutput.PortName;   // shown in the list, not remembered (not a choice by hand)
         OnPropertyChanged(nameof(SelectedPort));
         OpenPort(SoundFontOutput.PortName, SoundFontFor(item, midi));
