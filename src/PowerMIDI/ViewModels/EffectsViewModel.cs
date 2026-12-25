@@ -396,7 +396,7 @@ public sealed partial class EffectsViewModel : ObservableObject
     };
     // Under the title (null: none): a mode without effects; SF2, whose effects are settings of the engine (PowerMIDI.ini),
     // not written in the MIDI file by Save.
-    public string InfoText => IsSoundFont ? "SF2 effects not saved in MIDI file" : IsAvailable ? null : $"No effect settings in {standard} mode";
+    public string InfoText => IsSoundFont ? "SF2 effects are not saved in MIDI file" : IsAvailable ? null : $"No effect settings in {standard} mode";
     public string InfoToolTip => IsSoundFont ? "Kept in PowerMIDI.ini for all files (SoundFont engine settings)" : null;
 
     // Runs a user action; an error is shown instead of crashing.

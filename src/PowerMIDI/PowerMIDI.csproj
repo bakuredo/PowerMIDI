@@ -50,10 +50,11 @@
 
   <!-- SoundFont engine: the FluidSynth library (..\..\fluidsynth: libfluidsynth-3.dll and sndfile.dll, from the official
        Windows x64 release), copied next to the program in its fluidsynth folder, outside the single file (loaded from
-       there by FluidSynthNative, only when the engine is used). -->
+       there by FluidSynthNative, only when the engine is used). Its licence (LGPL 2.1, LICENSE.txt from FluidSynth 2.6.2)
+       goes with it. -->
   <ItemGroup>
-    <None Include="..\..\fluidsynth\*.dll" Link="fluidsynth\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="..\..\fluidsynth\*.dll;..\..\fluidsynth\LICENSE.txt" Link="fluidsynth\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <!-- Color themes: compiled into the program, and copied next to it (themes folder) where they can be edited
